@@ -13,12 +13,12 @@ Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
  1 file changed, 4 deletions(-)
 
 diff --git a/src/bootstrap/src/core/build_steps/tool.rs b/src/bootstrap/src/core/build_steps/tool.rs
-index ed5c258..4e41f9d 100644
+index cb65c08..0cc3aab 100644
 --- a/src/bootstrap/src/core/build_steps/tool.rs
 +++ b/src/bootstrap/src/core/build_steps/tool.rs
-@@ -224,10 +224,6 @@ pub fn prepare_tool_cargo(
-     // avoid rebuilding when running tests.
-     cargo.env("SYSROOT", builder.sysroot(compiler));
+@@ -230,10 +230,6 @@ pub fn prepare_tool_cargo(
+         cargo.add_rustc_lib_path(builder);
+     }
  
 -    // if tools are using lzma we want to force the build script to build its
 -    // own copy

@@ -9,12 +9,12 @@ anyway.
 Forwarded: not-needed
 ---
  src/tools/cargo/Cargo.toml            |  8 ++------
- vendor/openssl-0.10.78/Cargo.toml     |  4 ----
- vendor/openssl-sys-0.9.114/Cargo.toml | 26 --------------------------
+ vendor/openssl-0.10.81/Cargo.toml     |  4 ----
+ vendor/openssl-sys-0.9.117/Cargo.toml | 26 --------------------------
  3 files changed, 2 insertions(+), 36 deletions(-)
 
 diff --git a/src/tools/cargo/Cargo.toml b/src/tools/cargo/Cargo.toml
-index 6b8d013..081dd4a 100644
+index c4ae20c..cbd1a26 100644
 --- a/src/tools/cargo/Cargo.toml
 +++ b/src/tools/cargo/Cargo.toml
 @@ -78,7 +78,6 @@ memfd = "0.6.5"
@@ -29,8 +29,8 @@ index 6b8d013..081dd4a 100644
  pulldown-cmark = { version = "0.13.3", default-features = false, features = ["html"] }
  rand = "0.10.1"
  regex = "1.12.3"
--rusqlite = { version = "0.39.0", features = ["bundled"] }
-+rusqlite = { version = "0.39.0", features = [] }
+-rusqlite = { version = "0.40.0", features = ["bundled"] }
++rusqlite = { version = "0.40.0", features = [] }
  rustc-hash = "2.1.2"
  rustc-stable-hash = "0.1.2"
  rustfix = { version = "0.9.7", path = "crates/rustfix" }
@@ -54,10 +54,10 @@ index 6b8d013..081dd4a 100644
  # Exactly one of 'http-transport-curl' or 'http-transport-reqwest' must be enabled
  # when using Cargo as a library. By default, it is 'http-transport-curl'.
  http-transport-curl = ["gix/blocking-http-transport-curl"]
-diff --git a/vendor/openssl-0.10.78/Cargo.toml b/vendor/openssl-0.10.78/Cargo.toml
-index 6ed3fcf..cb775ef 100644
---- a/vendor/openssl-0.10.78/Cargo.toml
-+++ b/vendor/openssl-0.10.78/Cargo.toml
+diff --git a/vendor/openssl-0.10.81/Cargo.toml b/vendor/openssl-0.10.81/Cargo.toml
+index f8b37c5..fe73f6d 100644
+--- a/vendor/openssl-0.10.81/Cargo.toml
++++ b/vendor/openssl-0.10.81/Cargo.toml
 @@ -37,16 +37,12 @@ license = "Apache-2.0"
  repository = "https://github.com/rust-openssl/rust-openssl"
  
@@ -75,10 +75,10 @@ index 6ed3fcf..cb775ef 100644
  
  [lib]
  name = "openssl"
-diff --git a/vendor/openssl-sys-0.9.114/Cargo.toml b/vendor/openssl-sys-0.9.114/Cargo.toml
-index ecbb931..ee34a0a 100644
---- a/vendor/openssl-sys-0.9.114/Cargo.toml
-+++ b/vendor/openssl-sys-0.9.114/Cargo.toml
+diff --git a/vendor/openssl-sys-0.9.117/Cargo.toml b/vendor/openssl-sys-0.9.117/Cargo.toml
+index 34d90d0..9350a06 100644
+--- a/vendor/openssl-sys-0.9.117/Cargo.toml
++++ b/vendor/openssl-sys-0.9.117/Cargo.toml
 @@ -38,32 +38,11 @@ repository = "https://github.com/rust-openssl/rust-openssl"
  openssl = "1.0.1"
  
@@ -101,7 +101,7 @@ index ecbb931..ee34a0a 100644
 -optional = true
 -
 -[dependencies.aws-lc-sys]
--version = "0.39"
+-version = "0.41"
 -features = ["ssl"]
 -optional = true
 -

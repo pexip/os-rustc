@@ -11,7 +11,7 @@ Forwarded: no
  4 files changed, 72 insertions(+), 71 deletions(-)
 
 diff --git a/src/tools/cargo/tests/testsuite/credential_process.rs b/src/tools/cargo/tests/testsuite/credential_process.rs
-index 0918330..48e4899 100644
+index c81bc90..544d771 100644
 --- a/src/tools/cargo/tests/testsuite/credential_process.rs
 +++ b/src/tools/cargo/tests/testsuite/credential_process.rs
 @@ -66,7 +66,7 @@ fn get_token_test() -> (Project, TestRegistry) {
@@ -131,7 +131,7 @@ index f1be9b2..cc001c2 100644
      let p = project()
          .file(
 diff --git a/src/tools/cargo/tests/testsuite/publish.rs b/src/tools/cargo/tests/testsuite/publish.rs
-index 57082b9..f3ebe04 100644
+index b804fad..74dba5a 100644
 --- a/src/tools/cargo/tests/testsuite/publish.rs
 +++ b/src/tools/cargo/tests/testsuite/publish.rs
 @@ -90,7 +90,7 @@ fn validate_upload_li() {
@@ -143,7 +143,7 @@ index 57082b9..f3ebe04 100644
  fn simple() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -184,7 +184,7 @@ fn duplicate_version() {
+@@ -234,7 +234,7 @@ fn duplicate_version() {
  
  // Check that the `token` key works at the root instead of under a
  // `[registry]` table.
@@ -152,7 +152,7 @@ index 57082b9..f3ebe04 100644
  fn simple_publish_with_http() {
      let _reg = registry::RegistryBuilder::new()
          .http_api()
-@@ -223,7 +223,7 @@ fn simple_publish_with_http() {
+@@ -273,7 +273,7 @@ fn simple_publish_with_http() {
          .run();
  }
  
@@ -161,7 +161,7 @@ index 57082b9..f3ebe04 100644
  fn simple_publish_with_asymmetric() {
      let _reg = registry::RegistryBuilder::new()
          .http_api()
-@@ -264,7 +264,7 @@ fn simple_publish_with_asymmetric() {
+@@ -314,7 +314,7 @@ fn simple_publish_with_asymmetric() {
          .run();
  }
  
@@ -170,7 +170,7 @@ index 57082b9..f3ebe04 100644
  fn old_token_location() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -324,7 +324,7 @@ or use environment variable CARGO_REGISTRY_TOKEN
+@@ -374,7 +374,7 @@ or use environment variable CARGO_REGISTRY_TOKEN
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -179,7 +179,7 @@ index 57082b9..f3ebe04 100644
  fn simple_with_index() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -368,7 +368,7 @@ fn simple_with_index() {
+@@ -418,7 +418,7 @@ fn simple_with_index() {
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -188,7 +188,7 @@ index 57082b9..f3ebe04 100644
  fn git_deps() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -409,7 +409,7 @@ Caused by:
+@@ -459,7 +459,7 @@ Caused by:
          .run();
  }
  
@@ -197,7 +197,7 @@ index 57082b9..f3ebe04 100644
  fn path_dependency_no_version() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -452,7 +452,7 @@ Caused by:
+@@ -502,7 +502,7 @@ Caused by:
          .run();
  }
  
@@ -206,7 +206,7 @@ index 57082b9..f3ebe04 100644
  fn unpublishable_crate() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -485,7 +485,7 @@ fn unpublishable_crate() {
+@@ -535,7 +535,7 @@ fn unpublishable_crate() {
          .run();
  }
  
@@ -215,7 +215,7 @@ index 57082b9..f3ebe04 100644
  fn dont_publish_dirty() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -526,7 +526,7 @@ to proceed despite this and include the uncommitted changes, pass the `--allow-d
+@@ -576,7 +576,7 @@ to proceed despite this and include the uncommitted changes, pass the `--allow-d
          .run();
  }
  
@@ -224,7 +224,7 @@ index 57082b9..f3ebe04 100644
  fn publish_clean() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -574,7 +574,7 @@ fn publish_clean() {
+@@ -624,7 +624,7 @@ fn publish_clean() {
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -233,7 +233,7 @@ index 57082b9..f3ebe04 100644
  fn publish_in_sub_repo() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -623,7 +623,7 @@ fn publish_in_sub_repo() {
+@@ -673,7 +673,7 @@ fn publish_in_sub_repo() {
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -242,7 +242,7 @@ index 57082b9..f3ebe04 100644
  fn publish_when_ignored() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -672,7 +672,7 @@ fn publish_when_ignored() {
+@@ -722,7 +722,7 @@ fn publish_when_ignored() {
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -251,7 +251,7 @@ index 57082b9..f3ebe04 100644
  fn ignore_when_crate_ignored() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -720,7 +720,7 @@ fn ignore_when_crate_ignored() {
+@@ -770,7 +770,7 @@ fn ignore_when_crate_ignored() {
      // Other tests will verify the endpoint gets the right payload.
  }
  
@@ -260,7 +260,7 @@ index 57082b9..f3ebe04 100644
  fn new_crate_rejected() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -755,7 +755,7 @@ fn new_crate_rejected() {
+@@ -805,7 +805,7 @@ fn new_crate_rejected() {
          .run();
  }
  
@@ -269,7 +269,7 @@ index 57082b9..f3ebe04 100644
  fn dry_run() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -796,7 +796,7 @@ fn dry_run() {
+@@ -846,7 +846,7 @@ fn dry_run() {
      assert!(!registry::api_path().join("api/v1/crates/new").exists());
  }
  
@@ -278,7 +278,7 @@ index 57082b9..f3ebe04 100644
  fn registry_not_in_publish_list() {
      let p = project()
          .file(
-@@ -829,7 +829,7 @@ The registry `alternative` is not listed in the `package.publish` value in Cargo
+@@ -879,7 +879,7 @@ The registry `alternative` is not listed in the `package.publish` value in Cargo
          .run();
  }
  
@@ -287,7 +287,7 @@ index 57082b9..f3ebe04 100644
  fn publish_empty_list() {
      let p = project()
          .file(
-@@ -858,7 +858,7 @@ fn publish_empty_list() {
+@@ -908,7 +908,7 @@ fn publish_empty_list() {
          .run();
  }
  
@@ -296,7 +296,7 @@ index 57082b9..f3ebe04 100644
  fn publish_allowed_registry() {
      let _registry = RegistryBuilder::new()
          .http_api()
-@@ -918,7 +918,7 @@ fn publish_allowed_registry() {
+@@ -968,7 +968,7 @@ fn publish_allowed_registry() {
      );
  }
  
@@ -305,7 +305,7 @@ index 57082b9..f3ebe04 100644
  fn publish_implicitly_to_only_allowed_registry() {
      let _registry = RegistryBuilder::new()
          .http_api()
-@@ -979,7 +979,7 @@ fn publish_implicitly_to_only_allowed_registry() {
+@@ -1029,7 +1029,7 @@ fn publish_implicitly_to_only_allowed_registry() {
      );
  }
  
@@ -314,7 +314,7 @@ index 57082b9..f3ebe04 100644
  fn publish_when_both_publish_and_index_specified() {
      let registry = RegistryBuilder::new()
          .http_api()
-@@ -1033,7 +1033,7 @@ fn publish_when_both_publish_and_index_specified() {
+@@ -1083,7 +1083,7 @@ fn publish_when_both_publish_and_index_specified() {
          .run();
  }
  
@@ -323,7 +323,7 @@ index 57082b9..f3ebe04 100644
  fn publish_failed_with_index_and_only_allowed_registry() {
      let registry = RegistryBuilder::new()
          .http_api()
-@@ -1075,7 +1075,7 @@ fn publish_failed_with_index_and_only_allowed_registry() {
+@@ -1125,7 +1125,7 @@ fn publish_failed_with_index_and_only_allowed_registry() {
          .run();
  }
  
@@ -332,7 +332,7 @@ index 57082b9..f3ebe04 100644
  fn publish_fail_with_no_registry_specified() {
      let p = project().build();
  
-@@ -1108,7 +1108,7 @@ fn publish_fail_with_no_registry_specified() {
+@@ -1158,7 +1158,7 @@ fn publish_fail_with_no_registry_specified() {
          .run();
  }
  
@@ -341,7 +341,7 @@ index 57082b9..f3ebe04 100644
  fn block_publish_no_registry() {
      let p = project()
          .file(
-@@ -1138,7 +1138,7 @@ fn block_publish_no_registry() {
+@@ -1188,7 +1188,7 @@ fn block_publish_no_registry() {
  }
  
  // Explicitly setting `crates-io` in the publish list.
@@ -350,7 +350,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_crates_io_explicit() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -1191,7 +1191,7 @@ The registry `alternative` is not listed in the `package.publish` value in Cargo
+@@ -1241,7 +1241,7 @@ The registry `alternative` is not listed in the `package.publish` value in Cargo
          .run();
  }
  
@@ -359,7 +359,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_select_features() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -1243,7 +1243,7 @@ fn publish_with_select_features() {
+@@ -1293,7 +1293,7 @@ fn publish_with_select_features() {
          .run();
  }
  
@@ -368,7 +368,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_all_features() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -1295,7 +1295,7 @@ fn publish_with_all_features() {
+@@ -1345,7 +1345,7 @@ fn publish_with_all_features() {
          .run();
  }
  
@@ -377,7 +377,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_no_default_features() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -1336,7 +1336,7 @@ fn publish_with_no_default_features() {
+@@ -1386,7 +1386,7 @@ fn publish_with_no_default_features() {
          .run();
  }
  
@@ -386,7 +386,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_patch() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
      Package::new("bar", "1.0.0").publish();
-@@ -1446,7 +1446,8 @@ error[E0425]: cannot find function `newfunc` in crate `bar`
+@@ -1496,7 +1496,8 @@ error[E0425]: cannot find function `newfunc` in crate `bar`
      );
  }
  
@@ -396,7 +396,7 @@ index 57082b9..f3ebe04 100644
  fn publish_checks_for_token_before_verify() {
      let registry = registry::RegistryBuilder::new()
          .no_configure_token()
-@@ -1501,7 +1502,7 @@ or use environment variable CARGO_REGISTRY_TOKEN
+@@ -1551,7 +1552,7 @@ or use environment variable CARGO_REGISTRY_TOKEN
          .run();
  }
  
@@ -405,7 +405,7 @@ index 57082b9..f3ebe04 100644
  fn publish_with_bad_source() {
      let p = project()
          .file(
-@@ -1548,7 +1549,7 @@ include `--registry crates-io` to use crates.io
+@@ -1598,7 +1599,7 @@ include `--registry crates-io` to use crates.io
  }
  
  // A dependency with both `git` and `version`.
@@ -414,7 +414,7 @@ index 57082b9..f3ebe04 100644
  fn publish_git_with_version() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -1719,7 +1720,7 @@ dependencies = [
+@@ -1769,7 +1770,7 @@ dependencies = [
      );
  }
  
@@ -423,7 +423,7 @@ index 57082b9..f3ebe04 100644
  fn publish_dev_dep_stripping() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
      Package::new("normal-only", "1.0.0")
-@@ -2155,7 +2156,7 @@ features = ["cat"]
+@@ -2205,7 +2206,7 @@ features = ["cat"]
      );
  }
  
@@ -432,7 +432,7 @@ index 57082b9..f3ebe04 100644
  fn credentials_ambiguous_filename() {
      // `publish` generally requires a remote registry
      let registry = registry::RegistryBuilder::new().http_api().build();
-@@ -2216,7 +2217,7 @@ fn credentials_ambiguous_filename() {
+@@ -2266,7 +2267,7 @@ fn credentials_ambiguous_filename() {
  
  // --index will not load registry.token to avoid possibly leaking
  // crates.io token to another server.
@@ -441,7 +441,7 @@ index 57082b9..f3ebe04 100644
  fn index_requires_token() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -2251,7 +2252,7 @@ fn index_requires_token() {
+@@ -2301,7 +2302,7 @@ fn index_requires_token() {
  }
  
  // publish with source replacement without --registry
@@ -450,7 +450,7 @@ index 57082b9..f3ebe04 100644
  fn cratesio_source_replacement() {
      registry::init();
      let p = project()
-@@ -2281,7 +2282,7 @@ include `--registry dummy-registry` or `--registry crates-io`
+@@ -2331,7 +2332,7 @@ include `--registry dummy-registry` or `--registry crates-io`
  }
  
  // Registry returns an API error.
@@ -459,7 +459,7 @@ index 57082b9..f3ebe04 100644
  fn api_error_json() {
      let _registry = registry::RegistryBuilder::new()
          .alternative()
-@@ -2329,7 +2330,7 @@ Caused by:
+@@ -2379,7 +2380,7 @@ Caused by:
  }
  
  // Registry returns an API error with a 200 status code.
@@ -468,7 +468,7 @@ index 57082b9..f3ebe04 100644
  fn api_error_200() {
      let _registry = registry::RegistryBuilder::new()
          .alternative()
-@@ -2377,7 +2378,7 @@ Caused by:
+@@ -2427,7 +2428,7 @@ Caused by:
  }
  
  // Registry returns an error code without a JSON message.
@@ -477,7 +477,7 @@ index 57082b9..f3ebe04 100644
  fn api_error_code() {
      let _registry = registry::RegistryBuilder::new()
          .alternative()
-@@ -2430,7 +2431,7 @@ Caused by:
+@@ -2480,7 +2481,7 @@ Caused by:
  }
  
  // Registry has a network error.
@@ -486,7 +486,7 @@ index 57082b9..f3ebe04 100644
  fn api_curl_error() {
      let _registry = registry::RegistryBuilder::new()
          .alternative()
-@@ -2480,7 +2481,7 @@ Caused by:
+@@ -2530,7 +2531,7 @@ Caused by:
  }
  
  // Registry returns an invalid response.
@@ -495,7 +495,7 @@ index 57082b9..f3ebe04 100644
  fn api_other_error() {
      let _registry = registry::RegistryBuilder::new()
          .alternative()
-@@ -2530,7 +2531,7 @@ Caused by:
+@@ -2580,7 +2581,7 @@ Caused by:
          .run();
  }
  
@@ -504,7 +504,7 @@ index 57082b9..f3ebe04 100644
  fn in_package_workspace() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2583,7 +2584,7 @@ fn in_package_workspace() {
+@@ -2633,7 +2634,7 @@ fn in_package_workspace() {
      validate_upload_li();
  }
  
@@ -513,7 +513,7 @@ index 57082b9..f3ebe04 100644
  fn with_duplicate_spec_in_members() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2654,7 +2655,7 @@ fn with_duplicate_spec_in_members() {
+@@ -2704,7 +2705,7 @@ fn with_duplicate_spec_in_members() {
          .run();
  }
  
@@ -522,7 +522,7 @@ index 57082b9..f3ebe04 100644
  fn in_package_workspace_with_members_with_features_old() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2707,7 +2708,7 @@ fn in_package_workspace_with_members_with_features_old() {
+@@ -2757,7 +2758,7 @@ fn in_package_workspace_with_members_with_features_old() {
      validate_upload_li();
  }
  
@@ -531,7 +531,7 @@ index 57082b9..f3ebe04 100644
  fn in_virtual_workspace() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2753,7 +2754,7 @@ fn in_virtual_workspace() {
+@@ -2803,7 +2804,7 @@ fn in_virtual_workspace() {
          .run();
  }
  
@@ -540,7 +540,7 @@ index 57082b9..f3ebe04 100644
  fn in_virtual_workspace_with_p() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2812,7 +2813,7 @@ fn in_virtual_workspace_with_p() {
+@@ -2862,7 +2863,7 @@ fn in_virtual_workspace_with_p() {
          .run();
  }
  
@@ -549,7 +549,7 @@ index 57082b9..f3ebe04 100644
  fn in_package_workspace_not_found() {
      // Use local registry for faster test times since no publish will occur
      let registry = registry::init();
-@@ -2856,7 +2857,7 @@ fn in_package_workspace_not_found() {
+@@ -2906,7 +2907,7 @@ fn in_package_workspace_not_found() {
          .run();
  }
  
@@ -558,7 +558,7 @@ index 57082b9..f3ebe04 100644
  fn in_package_workspace_found_multiple() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2927,7 +2928,7 @@ fn in_package_workspace_found_multiple() {
+@@ -2977,7 +2978,7 @@ fn in_package_workspace_found_multiple() {
          .run();
  }
  
@@ -567,7 +567,7 @@ index 57082b9..f3ebe04 100644
  fn publish_path_dependency_without_workspace() {
      let registry = RegistryBuilder::new().http_api().http_index().build();
  
-@@ -2971,7 +2972,7 @@ fn publish_path_dependency_without_workspace() {
+@@ -3021,7 +3022,7 @@ fn publish_path_dependency_without_workspace() {
          .run();
  }
  
@@ -576,7 +576,7 @@ index 57082b9..f3ebe04 100644
  fn http_api_not_noop() {
      let registry = registry::RegistryBuilder::new().http_api().build();
  
-@@ -3034,7 +3035,7 @@ fn http_api_not_noop() {
+@@ -3084,7 +3085,7 @@ fn http_api_not_noop() {
      p.cargo("build").run();
  }
  
@@ -585,7 +585,7 @@ index 57082b9..f3ebe04 100644
  fn wait_for_first_publish() {
      // Counter for number of tries before the package is "published"
      let arc: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
-@@ -3118,7 +3119,7 @@ fn wait_for_first_publish() {
+@@ -3168,7 +3169,7 @@ fn wait_for_first_publish() {
  /// A separate test is needed for package names with - or _ as they hit
  /// the responder twice per cargo invocation. If that ever gets changed
  /// this test will need to be changed accordingly.
@@ -594,7 +594,7 @@ index 57082b9..f3ebe04 100644
  fn wait_for_first_publish_underscore() {
      // Counter for number of tries before the package is "published"
      let arc: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
-@@ -3216,7 +3217,7 @@ fn wait_for_first_publish_underscore() {
+@@ -3266,7 +3267,7 @@ fn wait_for_first_publish_underscore() {
      p.cargo("build").with_status(0).run();
  }
  
@@ -603,7 +603,7 @@ index 57082b9..f3ebe04 100644
  fn wait_for_subsequent_publish() {
      // Counter for number of tries before the package is "published"
      let arc: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
-@@ -3310,7 +3311,7 @@ fn wait_for_subsequent_publish() {
+@@ -3360,7 +3361,7 @@ fn wait_for_subsequent_publish() {
      p.cargo("check").with_status(0).run();
  }
  
@@ -612,7 +612,7 @@ index 57082b9..f3ebe04 100644
  fn skip_wait_for_publish() {
      // Intentionally using local registry so the crate never makes it to the index
      let registry = registry::init();
-@@ -3355,7 +3356,7 @@ fn skip_wait_for_publish() {
+@@ -3405,7 +3406,7 @@ fn skip_wait_for_publish() {
          .run();
  }
  
@@ -621,7 +621,7 @@ index 57082b9..f3ebe04 100644
  fn timeout_waiting_for_publish() {
      // Publish doesn't happen within the timeout window.
      let registry = registry::RegistryBuilder::new()
-@@ -3409,7 +3410,7 @@ fn timeout_waiting_for_publish() {
+@@ -3459,7 +3460,7 @@ fn timeout_waiting_for_publish() {
          .run();
  }
  
@@ -630,7 +630,7 @@ index 57082b9..f3ebe04 100644
  fn wait_for_workspace_publish() {
      let arc: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
  
-@@ -3515,7 +3516,7 @@ fn wait_for_workspace_publish() {
+@@ -3565,7 +3566,7 @@ fn wait_for_workspace_publish() {
          .run();
  }
  
@@ -639,7 +639,7 @@ index 57082b9..f3ebe04 100644
  fn timeout_waiting_for_dependency_publish() {
      // Publish doesn't happen within the timeout window.
      let registry = registry::RegistryBuilder::new()
-@@ -3619,7 +3620,7 @@ fn timeout_waiting_for_dependency_publish() {
+@@ -3669,7 +3670,7 @@ fn timeout_waiting_for_dependency_publish() {
          .run();
  }
  
@@ -648,7 +648,7 @@ index 57082b9..f3ebe04 100644
  fn package_selection() {
      let registry = registry::RegistryBuilder::new().http_api().build();
      let p = project()
-@@ -3699,7 +3700,7 @@ fn package_selection() {
+@@ -3749,7 +3750,7 @@ fn package_selection() {
          .run();
  }
  
@@ -657,7 +657,7 @@ index 57082b9..f3ebe04 100644
  fn wait_for_git_publish() {
      // Slow publish to an index with a git index.
      let registry = registry::RegistryBuilder::new()
-@@ -4464,7 +4465,7 @@ Caused by:
+@@ -4514,7 +4515,7 @@ Caused by:
          .run();
  }
  

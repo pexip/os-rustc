@@ -11,7 +11,7 @@ Forwarded: not-needed
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/src/etc/rust-lldb b/src/etc/rust-lldb
-index f8f3190..3190462 100755
+index 91c6591..04d4dbe 100755
 --- a/src/etc/rust-lldb
 +++ b/src/etc/rust-lldb
 @@ -7,10 +7,10 @@ set -e

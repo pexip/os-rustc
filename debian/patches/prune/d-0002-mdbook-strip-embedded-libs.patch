@@ -13,15 +13,15 @@ Forwarded: not-needed
  .../front-end/templates/toc.html.hbs               |  4 +-
  .../src/html_handlebars/search.rs                  |  2 -
  .../src/html_handlebars/static_files.rs            | 55 ++++++++--------------
- vendor/mdbook-html-0.5.2/src/theme/mod.rs          | 33 -------------
- vendor/mdbook-html-0.5.2/src/theme/searcher.rs     |  3 --
+ vendor/mdbook-html-0.5.3/src/theme/mod.rs          | 33 -------------
+ vendor/mdbook-html-0.5.3/src/theme/searcher.rs     |  3 --
  7 files changed, 50 insertions(+), 101 deletions(-)
 
 diff --git a/src/tools/linkchecker/main.rs b/src/tools/linkchecker/main.rs
-index e07a078..4414dd9 100644
+index 0d3870f..a3e92a2 100644
 --- a/src/tools/linkchecker/main.rs
 +++ b/src/tools/linkchecker/main.rs
-@@ -241,7 +241,17 @@ impl Checker {
+@@ -271,7 +271,17 @@ impl Checker {
          for entry in t!(dir.read_dir()).map(|e| t!(e)) {
              let path = entry.path();
              // Goes through symlinks
@@ -40,7 +40,7 @@ index e07a078..4414dd9 100644
              if metadata.is_dir() {
                  self.walk(&path, report);
              } else {
-@@ -254,7 +264,15 @@ impl Checker {
+@@ -284,7 +294,15 @@ impl Checker {
      fn check(&mut self, file: &Path, report: &mut Report) {
          let (pretty_path, entry) = self.load_file(file, report);
          let source = match entry {
@@ -57,7 +57,7 @@ index e07a078..4414dd9 100644
              FileEntry::Dir => unreachable!("never with `check` path"),
              FileEntry::OtherFile => return,
              FileEntry::Redirect { .. } => return,
-@@ -343,6 +361,12 @@ impl Checker {
+@@ -373,6 +391,12 @@ impl Checker {
          let (target_pretty_path, target_entry) = self.load_file(&path, report);
          let (target_source, target_ids) = match target_entry {
              FileEntry::Missing => {
@@ -70,10 +70,10 @@ index e07a078..4414dd9 100644
                  if is_exception(file, &target_pretty_path) {
                      report.links_ignored_exception += 1;
                  } else {
-diff --git a/vendor/mdbook-html-0.5.2/front-end/templates/index.hbs b/vendor/mdbook-html-0.5.2/front-end/templates/index.hbs
+diff --git a/vendor/mdbook-html-0.5.3/front-end/templates/index.hbs b/vendor/mdbook-html-0.5.3/front-end/templates/index.hbs
 index b183418..239fe58 100644
---- a/vendor/mdbook-html-0.5.2/front-end/templates/index.hbs
-+++ b/vendor/mdbook-html-0.5.2/front-end/templates/index.hbs
+--- a/vendor/mdbook-html-0.5.3/front-end/templates/index.hbs
++++ b/vendor/mdbook-html-0.5.3/front-end/templates/index.hbs
 @@ -33,7 +33,7 @@
          {{/if}}
  
@@ -122,10 +122,10 @@ index b183418..239fe58 100644
          <script src="{{ resource "searcher.js" }}"></script>
          {{/if}}
  
-diff --git a/vendor/mdbook-html-0.5.2/front-end/templates/toc.html.hbs b/vendor/mdbook-html-0.5.2/front-end/templates/toc.html.hbs
+diff --git a/vendor/mdbook-html-0.5.3/front-end/templates/toc.html.hbs b/vendor/mdbook-html-0.5.3/front-end/templates/toc.html.hbs
 index 6911626..2853ec6 100644
---- a/vendor/mdbook-html-0.5.2/front-end/templates/toc.html.hbs
-+++ b/vendor/mdbook-html-0.5.2/front-end/templates/toc.html.hbs
+--- a/vendor/mdbook-html-0.5.3/front-end/templates/toc.html.hbs
++++ b/vendor/mdbook-html-0.5.3/front-end/templates/toc.html.hbs
 @@ -28,7 +28,9 @@
          <link rel="stylesheet" href="{{ resource "css/print.css" }}" media="print">
          {{/if}}
@@ -137,10 +137,10 @@ index 6911626..2853ec6 100644
          <!-- Custom theme stylesheets -->
          {{#each additional_css}}
          <link rel="stylesheet" href="{{ resource this }}">
-diff --git a/vendor/mdbook-html-0.5.2/src/html_handlebars/search.rs b/vendor/mdbook-html-0.5.2/src/html_handlebars/search.rs
+diff --git a/vendor/mdbook-html-0.5.3/src/html_handlebars/search.rs b/vendor/mdbook-html-0.5.3/src/html_handlebars/search.rs
 index 09920d7..77aa29c 100644
---- a/vendor/mdbook-html-0.5.2/src/html_handlebars/search.rs
-+++ b/vendor/mdbook-html-0.5.2/src/html_handlebars/search.rs
+--- a/vendor/mdbook-html-0.5.3/src/html_handlebars/search.rs
++++ b/vendor/mdbook-html-0.5.3/src/html_handlebars/search.rs
 @@ -70,8 +70,6 @@ pub(super) fn create_files(
              .as_bytes(),
          );
@@ -150,10 +150,10 @@ index 09920d7..77aa29c 100644
          debug!("Copying search files ✓");
      }
  
-diff --git a/vendor/mdbook-html-0.5.2/src/html_handlebars/static_files.rs b/vendor/mdbook-html-0.5.2/src/html_handlebars/static_files.rs
+diff --git a/vendor/mdbook-html-0.5.3/src/html_handlebars/static_files.rs b/vendor/mdbook-html-0.5.3/src/html_handlebars/static_files.rs
 index e0415cb..0d93d7d 100644
---- a/vendor/mdbook-html-0.5.2/src/html_handlebars/static_files.rs
-+++ b/vendor/mdbook-html-0.5.2/src/html_handlebars/static_files.rs
+--- a/vendor/mdbook-html-0.5.3/src/html_handlebars/static_files.rs
++++ b/vendor/mdbook-html-0.5.3/src/html_handlebars/static_files.rs
 @@ -1,13 +1,14 @@
  //! Support for writing static files.
  
@@ -238,10 +238,10 @@ index e0415cb..0d93d7d 100644
          let hash_map = self.hash_map;
          Ok(ResourceHelper { hash_map })
      }
-diff --git a/vendor/mdbook-html-0.5.2/src/theme/mod.rs b/vendor/mdbook-html-0.5.2/src/theme/mod.rs
+diff --git a/vendor/mdbook-html-0.5.3/src/theme/mod.rs b/vendor/mdbook-html-0.5.3/src/theme/mod.rs
 index c55a30e..86d32c0 100644
---- a/vendor/mdbook-html-0.5.2/src/theme/mod.rs
-+++ b/vendor/mdbook-html-0.5.2/src/theme/mod.rs
+--- a/vendor/mdbook-html-0.5.3/src/theme/mod.rs
++++ b/vendor/mdbook-html-0.5.3/src/theme/mod.rs
 @@ -6,8 +6,6 @@ use mdbook_core::utils::fs;
  use std::path::{Path, PathBuf};
  use tracing::{info, warn};
@@ -348,10 +348,10 @@ index c55a30e..86d32c0 100644
          };
  
          assert_eq!(got, empty);
-diff --git a/vendor/mdbook-html-0.5.2/src/theme/searcher.rs b/vendor/mdbook-html-0.5.2/src/theme/searcher.rs
+diff --git a/vendor/mdbook-html-0.5.3/src/theme/searcher.rs b/vendor/mdbook-html-0.5.3/src/theme/searcher.rs
 index 79ba6f2..ce57f5b 100644
---- a/vendor/mdbook-html-0.5.2/src/theme/searcher.rs
-+++ b/vendor/mdbook-html-0.5.2/src/theme/searcher.rs
+--- a/vendor/mdbook-html-0.5.3/src/theme/searcher.rs
++++ b/vendor/mdbook-html-0.5.3/src/theme/searcher.rs
 @@ -2,6 +2,3 @@
  //! the "search" cargo feature is disabled.
  

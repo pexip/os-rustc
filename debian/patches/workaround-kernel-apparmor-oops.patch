@@ -13,7 +13,7 @@ Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/library/std/src/os/unix/net/tests.rs b/library/std/src/os/unix/net/tests.rs
-index d88c971..2bb3a4e 100644
+index f703fc6..030ef12 100644
 --- a/library/std/src/os/unix/net/tests.rs
 +++ b/library/std/src/os/unix/net/tests.rs
 @@ -527,8 +527,9 @@ fn test_abstract_datagram_bind_send_to_addr() {

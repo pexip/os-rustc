@@ -212,10 +212,10 @@ index 4189393..c21bb34 100644
  
  ### The Rustdoc Book
 diff --git a/src/doc/reference/src/conditional-compilation.md b/src/doc/reference/src/conditional-compilation.md
-index c035161..a75d084 100644
+index 67179ec..78a6e69 100644
 --- a/src/doc/reference/src/conditional-compilation.md
 +++ b/src/doc/reference/src/conditional-compilation.md
-@@ -505,7 +505,7 @@ Each right-hand side must be a syntactically valid expansion for the position in
+@@ -524,7 +524,7 @@ Each right-hand side must be a syntactically valid expansion for the position in
  [`target_feature` attribute]: attributes/codegen.md#the-target_feature-attribute
  [attribute]: attributes.md
  [attributes]: attributes.md
@@ -244,18 +244,18 @@ index d5eb488..446576a 100644
  [expressions chapter]: expressions.html
  [file an issue]: https://github.com/rust-lang/reference/issues
 diff --git a/src/doc/reference/src/linkage.md b/src/doc/reference/src/linkage.md
-index 113b189..c8e5d2c 100644
+index 4b4e6ed..2eb2264 100644
 --- a/src/doc/reference/src/linkage.md
 +++ b/src/doc/reference/src/linkage.md
-@@ -240,7 +240,7 @@ fn main() {
+@@ -129,7 +129,7 @@ fn main() {
  }
  ```
  
 -[cargo]: ../cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts
 +[cargo]: ../../../cargo/book/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts
  
- To use this feature locally, you typically will use the `RUSTFLAGS` environment
- variable to specify flags to the compiler through Cargo. For example to compile
+ To use this feature locally, you typically will use the `RUSTFLAGS` environment variable to specify flags to the compiler through Cargo. For example to compile a statically linked binary on MSVC you would execute:
+ 
 diff --git a/src/doc/reference/src/procedural-macros.md b/src/doc/reference/src/procedural-macros.md
 index 00fd21c..cffd1ff 100644
 --- a/src/doc/reference/src/procedural-macros.md
@@ -380,10 +380,10 @@ index 5bd518b..8f51961 100644
  # Working with other languages
  
 diff --git a/src/tools/linkchecker/main.rs b/src/tools/linkchecker/main.rs
-index 4414dd9..0428f04 100644
+index a3e92a2..8fd6500 100644
 --- a/src/tools/linkchecker/main.rs
 +++ b/src/tools/linkchecker/main.rs
-@@ -367,6 +367,10 @@ impl Checker {
+@@ -397,6 +397,10 @@ impl Checker {
                          return;
                      }
                  }

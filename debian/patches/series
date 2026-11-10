@@ -49,5 +49,6 @@ prune/d-0024-remove-sqlite-wasm-rs.patch
 prune/d-0025-remove-reference-to-CodeView.pdf.patch
 prune/d-0026-font-awesome-as-a-crate-generate-SVG-data-from-pac.patch
 build/tests-skip-rust-analyzer-on-most-targets.patch
-vendor/libgit2-sys-relax-libgit2-dependency.patch
 workaround-kernel-apparmor-oops.patch
+upstream/Make-the-build-of-font-awesome-as-a-crate-deterministic.patch
+upstream/fix-hurd-i386-test.patch

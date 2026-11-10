@@ -8,13 +8,13 @@ Last-Update: 2023-05-17
 
 Forwarded: not-needed
 ---
- vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml | 6 +-----
+ vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml | 6 +-----
  1 file changed, 1 insertion(+), 5 deletions(-)
 
-diff --git a/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml b/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
-index 1c82f85..5b083ec 100644
---- a/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
-+++ b/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
+diff --git a/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml b/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
+index 5e5515c..eb3ae4a 100644
+--- a/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
++++ b/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
 @@ -35,7 +35,7 @@ repository = "https://github.com/alexcrichton/curl-rust"
  [features]
  default = ["ssl"]

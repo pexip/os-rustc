@@ -46,6 +46,7 @@ Files-Excluded:
  vendor/psm-*/src/arch/wasm32.o
 # Embedded copy of Fontawesome 6.x
  vendor/font-awesome-as-a-crate-*/src/fontawesome.rs
+ vendor/font-awesome-as-a-crate-*/fontawesome-free-*-desktop
 # See https://github.com/bytecodealliance/wit-bindgen/issues/1288
 # See debian/scripts/build-wit-bindgen.sh
  vendor/wit-bindgen-*/src/rt/*.a
@@ -91,7 +92,6 @@ Files-Excluded:
  vendor/ansitok-0.3.0
  vendor/anstream-0.6.18
  vendor/anstyle-1.0.10
- vendor/anstyle-1.0.11
  vendor/anstyle-1.0.13
  vendor/anstyle-lossy-1.1.3
  vendor/anstyle-lossy-1.1.4
@@ -101,6 +101,7 @@ Files-Excluded:
  vendor/anstyle-wincon-3.0.11
  vendor/anstyle-wincon-3.0.7
  vendor/anyhow-1.0.100
+ vendor/anyhow-1.0.102
  vendor/anyhow-1.0.86
  vendor/anyhow-1.0.87
  vendor/anyhow-1.0.95
@@ -108,6 +109,7 @@ Files-Excluded:
  vendor/arc-swap-1.6.0
  vendor/arc-swap-1.7.1
  vendor/arrayvec-0.7.2
+ vendor/arrayvec-0.7.6
  vendor/assert_cmd-2.1.1
  vendor/async-stream-0.3.6
  vendor/async-stream-impl-0.3.6
@@ -116,6 +118,7 @@ Files-Excluded:
  vendor/autocfg-1.1.0
  vendor/autocfg-1.3.0
  vendor/autocfg-1.4.0
+ vendor/autocfg-1.5.0
  vendor/automod-1.0.15
  vendor/backtrace-0.3.71
  vendor/backtrace-0.3.74
@@ -123,34 +126,41 @@ Files-Excluded:
  vendor/base64ct-1.6.0
  vendor/bigdecimal-0.4.8
  vendor/bitflags-2.10.0
+ vendor/bitflags-2.11.0
+ vendor/bitflags-2.11.1
+ vendor/bitflags-2.12.1
  vendor/bitflags-2.6.0
  vendor/bitflags-2.8.0
  vendor/bitflags-2.9.0
  vendor/bitflags-2.9.1
- vendor/bitflags-2.9.4
  vendor/blake3-1.5.5
  vendor/blake3-1.8.2
+ vendor/block2-0.6.2
+ vendor/block-buffer-0.12.0
  vendor/boml-0.3.1
  vendor/brotli-3.3.4
  vendor/brotli-decompressor-2.3.4
  vendor/bstr-1.10.0
  vendor/bstr-1.11.3
  vendor/bstr-1.12.0
+ vendor/bstr-1.12.1
  vendor/bstr-1.4.0
  vendor/bumpalo-3.12.0
  vendor/bumpalo-3.16.0
  vendor/bumpalo-3.17.0
- vendor/bumpalo-3.19.0
+ vendor/bumpalo-3.20.2
  vendor/bytecount-0.6.7
  vendor/bytemuck-1.13.1
  vendor/bytes-1.10.0
  vendor/bytes-1.10.1
+ vendor/bytes-1.11.1
  vendor/bytes-1.4.0
  vendor/bytes-1.7.1
  vendor/bytes-1.8.0
  vendor/bytesize-1.3.0
  vendor/camino-1.1.4
  vendor/camino-1.2.1
+ vendor/camino-1.2.2
  vendor/capstone-0.14.0
  vendor/capstone-sys-0.18.0
  vendor/cargo-credential-0.4.8
@@ -158,9 +168,7 @@ Files-Excluded:
  vendor/cargo-credential-macos-keychain-0.4.12
  vendor/cargo-credential-wincred-0.4.12
  vendor/cargo_metadata-0.19.2
- vendor/cargo_metadata-0.23.0
  vendor/cargo-platform-0.1.2
- vendor/cargo-platform-0.3.1
  vendor/cargo-test-macro-0.4.1
  vendor/cargo-test-support-0.7.1
  vendor/cargo-util-0.2.19
@@ -171,34 +179,33 @@ Files-Excluded:
  vendor/cc-1.2.13
  vendor/cc-1.2.19
  vendor/cc-1.2.20
- vendor/cc-1.2.38
- vendor/cc-1.2.45
+ vendor/cc-1.2.59
+ vendor/cc-1.2.62
+ vendor/cc-1.2.63
  vendor/cfg-if-1.0.0
  vendor/cfg-if-1.0.1
- vendor/cfg-if-1.0.3
+ vendor/chacha20-0.10.0
  vendor/chrono-0.4.38
  vendor/chrono-0.4.40
  vendor/chrono-0.4.41
+ vendor/chrono-0.4.42
  vendor/chrono-tz-0.10.4
  vendor/cipher-0.5.1
  vendor/clap-4.1.14
  vendor/clap-4.5.20
  vendor/clap-4.5.28
- vendor/clap-4.5.48
- vendor/clap-4.5.51
+ vendor/clap-4.6.0
  vendor/clap_builder-4.1.14
  vendor/clap_builder-4.5.20
  vendor/clap_builder-4.5.27
- vendor/clap_builder-4.5.48
- vendor/clap_builder-4.5.51
  vendor/clap_complete-4.5.37
  vendor/clap_complete-4.5.44
  vendor/clap_derive-4.1.14
  vendor/clap_derive-4.5.18
+ vendor/clap_derive-4.6.0
  vendor/clap_lex-0.4.1
  vendor/clap_lex-0.7.2
  vendor/clap_lex-0.7.4
- vendor/clap_lex-0.7.5
  vendor/clru-0.6.2
  vendor/codespan-reporting-0.13.1
  vendor/colorchoice-1.0.3
@@ -217,22 +224,22 @@ Files-Excluded:
  vendor/cpufeatures-0.2.15
  vendor/cpufeatures-0.2.5
  vendor/crabgrind-0.1.10
- vendor/cranelift-assembler-x64-0.131.0
- vendor/cranelift-assembler-x64-meta-0.131.0
- vendor/cranelift-bforest-0.131.0
- vendor/cranelift-bitset-0.131.0
- vendor/cranelift-codegen-0.131.0
- vendor/cranelift-codegen-meta-0.131.0
- vendor/cranelift-codegen-shared-0.131.0
- vendor/cranelift-control-0.131.0
- vendor/cranelift-entity-0.131.0
- vendor/cranelift-frontend-0.131.0
- vendor/cranelift-isle-0.131.0
- vendor/cranelift-jit-0.131.0
- vendor/cranelift-module-0.131.0
- vendor/cranelift-native-0.131.0
- vendor/cranelift-object-0.131.0
- vendor/cranelift-srcgen-0.131.0
+ vendor/cranelift-assembler-x64-0.132.0
+ vendor/cranelift-assembler-x64-meta-0.132.0
+ vendor/cranelift-bforest-0.132.0
+ vendor/cranelift-bitset-0.132.0
+ vendor/cranelift-codegen-0.132.0
+ vendor/cranelift-codegen-meta-0.132.0
+ vendor/cranelift-codegen-shared-0.132.0
+ vendor/cranelift-control-0.132.0
+ vendor/cranelift-entity-0.132.0
+ vendor/cranelift-frontend-0.132.0
+ vendor/cranelift-isle-0.132.0
+ vendor/cranelift-jit-0.132.0
+ vendor/cranelift-module-0.132.0
+ vendor/cranelift-native-0.132.0
+ vendor/cranelift-object-0.132.0
+ vendor/cranelift-srcgen-0.132.0
  vendor/crates-io-0.40.9
  vendor/crc32fast-1.3.2
  vendor/crc32fast-1.4.2
@@ -245,13 +252,15 @@ Files-Excluded:
  vendor/crossterm-0.28.1
  vendor/crossterm_winapi-0.9.1
  vendor/crypto-common-0.1.6
+ vendor/crypto-common-0.2.1
  vendor/cssparser-0.31.2
  vendor/cssparser-macros-0.6.1
  vendor/csv-1.2.1
  vendor/csv-core-0.1.10
  vendor/ct-codecs-1.1.3
- vendor/ctrlc-3.5.0
+ vendor/ctrlc-3.5.1
  vendor/curl-0.4.47
+ vendor/curl-0.4.49
  vendor/curl-sys-0.4.79+curl-8.12.0
  vendor/curl-sys-0.4.87+curl-8.19.0
  vendor/cxx-1.0.188
@@ -265,7 +274,6 @@ Files-Excluded:
  vendor/der-0.7.9
  vendor/deranged-0.3.11
  vendor/deranged-0.4.0
- vendor/deranged-0.5.3
  vendor/der_derive-0.7.3
  vendor/derive_more-0.99.18
  vendor/diesel_derives-2.2.5
@@ -273,7 +281,9 @@ Files-Excluded:
  vendor/difflib-0.4.0
  vendor/digest-0.10.6
  vendor/directories-6.0.0
- vendor/dispatch-0.2.0
+ vendor/dispatch2-0.3.1
+ vendor/displaydoc-0.2.5
+ vendor/dissimilar-1.0.10
  vendor/doc-comment-0.3.3
  vendor/dotenvy-0.15.7
  vendor/dsl_auto_type-0.1.3
@@ -282,12 +292,13 @@ Files-Excluded:
  vendor/ed25519-compact-2.1.1
  vendor/ego-tree-0.6.3
  vendor/either-1.13.0
+ vendor/either-1.15.0
  vendor/either-1.8.1
+ vendor/ena-0.14.3
  vendor/encode_unicode-1.0.0
  vendor/encoding_rs-0.8.32
  vendor/encoding_rs-0.8.34
  vendor/encoding_rs_io-0.1.7
- vendor/env_logger-0.10.2
  vendor/env_logger-0.8.4
  vendor/env_logger-0.9.3
  vendor/equivalent-1.0.1
@@ -301,17 +312,15 @@ Files-Excluded:
  vendor/ff-0.13.0
  vendor/fiat-crypto-0.2.9
  vendor/filetime-0.2.25
- vendor/find-msvc-tools-0.1.2
- vendor/find-msvc-tools-0.1.4
+ vendor/filetime-0.2.27
  vendor/find-msvc-tools-0.1.5
  vendor/flagset-0.4.6
  vendor/flate2-1.0.35
  vendor/flate2-1.1.1
- vendor/flate2-1.1.2
- vendor/flate2-1.1.5
  vendor/fm-0.2.2
  vendor/foldhash-0.1.4
  vendor/form_urlencoded-1.2.1
+ vendor/futf-0.1.5
  vendor/futures-0.3.30
  vendor/futures-0.3.31
  vendor/futures-channel-0.3.30
@@ -341,10 +350,12 @@ Files-Excluded:
  vendor/getrandom-0.2.8
  vendor/getrandom-0.3.1
  vendor/getrandom-0.3.2
+ vendor/getrandom-0.4.2
  vendor/gimli-0.28.1
  vendor/gimli-0.33.0
  vendor/git2-0.20.0
  vendor/git2-0.20.2
+ vendor/git2-curl-0.21.0
  vendor/gix-0.70.0
  vendor/gix-actor-0.33.2
  vendor/gix-attributes-0.24.0
@@ -407,12 +418,12 @@ Files-Excluded:
  vendor/h2-0.3.26
  vendor/h2-0.4.7
  vendor/h2-0.4.9
- vendor/handlebars-6.3.2
+ vendor/handlebars-6.4.1
  vendor/hashbrown-0.15.1
  vendor/hashbrown-0.15.2
  vendor/hashbrown-0.15.3
- vendor/hashbrown-0.16.0
  vendor/hashbrown-0.17.0
+ vendor/hashlink-0.10.0
  vendor/hashlink-0.8.4
  vendor/headers-0.3.9
  vendor/headers-core-0.2.0
@@ -436,7 +447,7 @@ Files-Excluded:
  vendor/httpdate-1.0.3
  vendor/humantime-2.1.0
  vendor/humantime-2.2.0
- vendor/hybrid-array-0.4.11
+ vendor/hybrid-array-0.4.12
  vendor/hyper-0.14.32
  vendor/hyper-1.4.1
  vendor/hyper-1.6.0
@@ -448,6 +459,7 @@ Files-Excluded:
  vendor/hyper-util-0.1.8
  vendor/iana-time-zone-0.1.53
  vendor/iana-time-zone-0.1.63
+ vendor/iana-time-zone-0.1.64
  vendor/iana-time-zone-haiku-0.1.2
  vendor/icu_collections-1.5.0
  vendor/icu_collections-2.0.0
@@ -475,9 +487,9 @@ Files-Excluded:
  vendor/idna_adapter-1.2.1
  vendor/ignore-0.4.20
  vendor/ignore-0.4.23
+ vendor/ignore-0.4.25
  vendor/indexmap-2.1.0
- vendor/indexmap-2.11.4
- vendor/indexmap-2.12.1
+ vendor/indexmap-2.13.1
  vendor/indexmap-2.6.0
  vendor/indexmap-2.7.1
  vendor/indexmap-2.9.0
@@ -488,7 +500,7 @@ Files-Excluded:
  vendor/insta-1.43.0
  vendor/instability-0.3.9
  vendor/io-uring-0.7.8
- vendor/ipc-channel-0.20.2
+ vendor/ipc-channel-0.22.0
  vendor/ipnet-2.10.0
  vendor/ipnet-2.11.0
  vendor/ipnet-2.7.1
@@ -520,6 +532,7 @@ Files-Excluded:
  vendor/js-sys-0.3.70
  vendor/js-sys-0.3.77
  vendor/js-sys-0.3.82
+ vendor/js-sys-0.3.99
  vendor/junction-1.4.2
  vendor/lang_tester-0.8.0
  vendor/lazycell-1.3.0
@@ -532,10 +545,9 @@ Files-Excluded:
  vendor/libc-0.2.169
  vendor/libc-0.2.171
  vendor/libc-0.2.172
- vendor/libc-0.2.175
- vendor/libc-0.2.177
- vendor/libc-0.2.180
  vendor/libc-0.2.183
+ vendor/libc-0.2.184
+ vendor/libc-0.2.185
  vendor/libdbus-sys-0.2.5
  vendor/libffi-5.1.0
  vendor/libffi-sys-4.1.0
@@ -545,7 +557,7 @@ Files-Excluded:
  vendor/libm-0.2.12
  vendor/libm-0.2.15
  vendor/libm-0.2.6
- vendor/libmimalloc-sys-0.1.44
+ vendor/libmimalloc-sys-0.1.49
  vendor/libnghttp2-sys-0.1.11+1.64.0
  vendor/libnghttp2-sys-0.1.13+1.68.1
  vendor/libredox-0.1.3
@@ -557,7 +569,6 @@ Files-Excluded:
  vendor/libz-sys-1.1.23
  vendor/link-cplusplus-1.0.10
  vendor/link-cplusplus-1.0.12
- vendor/linked-hash-map-0.5.6
  vendor/linux-raw-sys-0.11.0
  vendor/linux-raw-sys-0.4.15
  vendor/linux-raw-sys-0.9.4
@@ -572,20 +583,27 @@ Files-Excluded:
  vendor/log-0.4.25
  vendor/log-0.4.27
  vendor/log-0.4.28
+ vendor/log-0.4.29
+ vendor/log-0.4.30
+ vendor/log-0.4.31
  vendor/lru-0.12.0
+ vendor/mac-0.1.1
  vendor/mach2-0.4.3
  vendor/markup5ever-0.12.1
  vendor/matchers-0.1.0
+ vendor/maybe-async-0.2.10
  vendor/md-5-0.10.5
  vendor/measureme-10.1.3
  vendor/memchr-2.5.0
  vendor/memchr-2.7.2
  vendor/memchr-2.7.4
  vendor/memchr-2.7.5
+ vendor/memchr-2.7.6
+ vendor/memchr-2.8.0
+ vendor/memchr-2.8.1
  vendor/memmap2-0.9.4
  vendor/memmap2-0.9.5
- vendor/memmap2-0.9.8
- vendor/mimalloc-0.1.48
+ vendor/mimalloc-0.1.52
  vendor/mime-0.3.16
  vendor/miniz_oxide-0.7.3
  vendor/miniz_oxide-0.8.0
@@ -594,8 +612,8 @@ Files-Excluded:
  vendor/mio-0.8.11
  vendor/mio-1.0.2
  vendor/mio-1.0.3
- vendor/mio-1.1.0
  vendor/mio-1.1.1
+ vendor/mio-1.2.0
  vendor/miow-0.3.7
  vendor/miow-0.6.0
  vendor/miow-0.6.1
@@ -603,16 +621,19 @@ Files-Excluded:
  vendor/mysqlclient-sys-0.4.5
  vendor/native-tls-0.2.11
  vendor/native-tls-0.2.14
+ vendor/nix-0.30.1
  vendor/normpath-1.3.0
  vendor/normpath-1.5.0
+ vendor/normpath-1.5.1
  vendor/ntapi-0.4.1
  vendor/nu-ansi-term-0.46.0
  vendor/num-conv-0.1.0
- vendor/num-conv-0.2.0
  vendor/num_cpus-1.16.0
  vendor/num-format-0.4.4
+ vendor/num-modular-0.6.1
  vendor/num-traits-0.2.15
  vendor/objc2-0.6.3
+ vendor/objc2-0.6.4
  vendor/objc2-cloud-kit-0.3.2
  vendor/objc2-core-data-0.3.2
  vendor/objc2-core-foundation-0.3.2
@@ -620,6 +641,7 @@ Files-Excluded:
  vendor/objc2-core-image-0.3.2
  vendor/objc2-core-location-0.3.2
  vendor/objc2-core-text-0.3.2
+ vendor/objc2-encode-4.1.0
  vendor/objc2-foundation-0.3.2
  vendor/objc2-io-kit-0.3.2
  vendor/objc2-io-surface-0.3.2
@@ -638,15 +660,17 @@ Files-Excluded:
  vendor/once_cell-1.21.3
  vendor/once_cell_polyfill-1.70.2
  vendor/opener-0.7.2
+ vendor/opener-0.8.4
  vendor/openssl-0.10.57
  vendor/openssl-0.10.72
  vendor/openssl-0.10.73
  vendor/openssl-probe-0.1.5
  vendor/openssl-src-111.28.2+1.1.1w
  vendor/openssl-src-300.5.0+3.5.0
- vendor/openssl-src-300.6.0+3.6.2
+ vendor/openssl-src-300.6.1+3.6.3
  vendor/openssl-sys-0.9.107
  vendor/openssl-sys-0.9.109
+ vendor/openssl-sys-0.9.114
  vendor/openssl-sys-0.9.92
  vendor/orion-0.17.8
  vendor/os_info-3.10.0
@@ -655,7 +679,6 @@ Files-Excluded:
  vendor/parking_lot-0.12.3
  vendor/parking_lot-0.12.4
  vendor/parking_lot_core-0.9.10
- vendor/parking_lot_core-0.9.11
  vendor/pasetors-0.7.2
  vendor/paste-1.0.12
  vendor/paste-1.0.15
@@ -694,13 +717,11 @@ Files-Excluded:
  vendor/pkg-config-0.3.31
  vendor/pkg-config-0.3.32
  vendor/portable-atomic-1.10.0
- vendor/portable-atomic-1.11.1
  vendor/portable-atomic-util-0.2.4
  vendor/postgres-native-tls-0.5.0
  vendor/postgres-protocol-0.6.5
  vendor/postgres-types-0.2.4
  vendor/potential_utf-0.1.2
- vendor/potential_utf-0.1.3
  vendor/potential_utf-0.1.4
  vendor/ppv-lite86-0.2.17
  vendor/ppv-lite86-0.2.20
@@ -709,21 +730,16 @@ Files-Excluded:
  vendor/predicates-3.1.3
  vendor/predicates-core-1.0.9
  vendor/predicates-tree-1.0.12
- vendor/pretty_env_logger-0.5.0
- vendor/proc-macro2-1.0.101
- vendor/proc-macro2-1.0.103
+ vendor/prettyplease-0.2.37
  vendor/proc-macro2-1.0.84
  vendor/proc-macro2-1.0.86
  vendor/proc-macro2-1.0.89
  vendor/proc-macro2-1.0.93
  vendor/proc-macro2-1.0.94
  vendor/proc-macro2-1.0.95
- vendor/proc-macro-error2-2.0.1
- vendor/proc-macro-error-attr2-2.0.0
  vendor/prodash-29.0.0
  vendor/prometheus-0.14.0
  vendor/proptest-1.6.0
- vendor/proptest-1.9.0
  vendor/proptest-derive-0.4.0
  vendor/pulldown-cmark-0.13.0
  vendor/quickcheck-1.0.3
@@ -736,12 +752,16 @@ Files-Excluded:
  vendor/quote-1.0.38
  vendor/quote-1.0.39
  vendor/quote-1.0.40
- vendor/quote-1.0.42
  vendor/quote-1.0.44
+ vendor/quote-1.0.45
  vendor/r2d2-0.8.10
+ vendor/rand-0.8.5
  vendor/rand-0.9.0
- vendor/rand-0.9.3
+ vendor/rand-0.9.2
+ vendor/rand_chacha-0.3.1
+ vendor/rand_core-0.10.0
  vendor/rand_core-0.9.0
+ vendor/rand_core-0.9.3
  vendor/rand_xorshift-0.3.0
  vendor/ratatui-0.29.0
  vendor/rayon-1.10.0
@@ -749,7 +769,6 @@ Files-Excluded:
  vendor/rayon-core-1.12.1
  vendor/redox_syscall-0.5.11
  vendor/redox_syscall-0.5.13
- vendor/redox_syscall-0.5.17
  vendor/redox_syscall-0.5.4
  vendor/redox_syscall-0.5.7
  vendor/redox_syscall-0.5.8
@@ -757,9 +776,10 @@ Files-Excluded:
  vendor/ref-cast-1.0.24
  vendor/ref-cast-impl-1.0.24
  vendor/r-efi-5.2.0
- vendor/regalloc2-0.15.0
+ vendor/regalloc2-0.15.1
  vendor/regex-1.11.1
  vendor/regex-1.12.2
+ vendor/regex-1.12.3
  vendor/regex-1.7.1
  vendor/regex-1.8.4
  vendor/regex-automata-0.1.10
@@ -769,6 +789,7 @@ Files-Excluded:
  vendor/regex-syntax-0.6.28
  vendor/regex-syntax-0.6.29
  vendor/regex-syntax-0.7.2
+ vendor/regex-syntax-0.8.10
  vendor/regex-syntax-0.8.4
  vendor/regex-syntax-0.8.5
  vendor/regex-syntax-0.8.8
@@ -781,13 +802,12 @@ Files-Excluded:
  vendor/ring-0.17.14
  vendor/rmp-0.8.11
  vendor/rmp-serde-1.1.1
- vendor/rsqlite-vfs-0.1.0
+ vendor/rsqlite-vfs-0.1.1
  vendor/rusqlite-0.28.0
  vendor/rusqlite-0.33.0
  vendor/rustc-build-sysroot-0.5.13
  vendor/rustc-demangle-0.1.24
  vendor/rustc-demangle-0.1.25
- vendor/rustc-demangle-0.1.26
  vendor/rustc-hash-2.0.0
  vendor/rustc-hash-2.1.1
  vendor/rustc-stable-hash-0.1.1
@@ -842,13 +862,10 @@ Files-Excluded:
  vendor/serde-1.0.215
  vendor/serde-1.0.217
  vendor/serde-1.0.219
- vendor/serde-1.0.226
- vendor/serde_core-1.0.226
  vendor/serde_derive-1.0.210
  vendor/serde_derive-1.0.215
  vendor/serde_derive-1.0.217
  vendor/serde_derive-1.0.219
- vendor/serde_derive-1.0.226
  vendor/serde_ignored-0.1.10
  vendor/serde_json-1.0.128
  vendor/serde_json-1.0.132
@@ -856,9 +873,9 @@ Files-Excluded:
  vendor/serde_json-1.0.138
  vendor/serde_json-1.0.140
  vendor/serde_json-1.0.145
+ vendor/serde_json-1.0.149
  vendor/serde_spanned-0.6.5
  vendor/serde_spanned-0.6.8
- vendor/serde_spanned-1.0.3
  vendor/serde_spanned-1.1.0
  vendor/serde-untagged-0.1.6
  vendor/serde_urlencoded-0.7.1
@@ -876,19 +893,22 @@ Files-Excluded:
  vendor/similar-2.2.1
  vendor/siphasher-0.3.10
  vendor/siphasher-0.3.11
+ vendor/siphasher-1.0.1
  vendor/slab-0.4.11
  vendor/slab-0.4.8
  vendor/slab-0.4.9
  vendor/smallvec-1.13.2
  vendor/smallvec-1.15.0
+ vendor/smallvec-1.15.1
  vendor/snap-1.1.0
  vendor/snapbox-0.6.21
  vendor/snapbox-macros-0.3.10
  vendor/socket2-0.5.7
  vendor/socket2-0.5.8
  vendor/socket2-0.5.9
+ vendor/socket2-0.6.3
  vendor/spmc-0.3.0
- vendor/sqlite-wasm-rs-0.5.3
+ vendor/sqlite-wasm-rs-0.5.5
  vendor/stable_deref_trait-1.2.0
  vendor/string_cache-0.8.7
  vendor/string_cache_codegen-0.5.2
@@ -902,9 +922,8 @@ Files-Excluded:
  vendor/syn-2.0.100
  vendor/syn-2.0.101
  vendor/syn-2.0.104
- vendor/syn-2.0.106
- vendor/syn-2.0.110
  vendor/syn-2.0.114
+ vendor/syn-2.0.117
  vendor/syn-2.0.66
  vendor/syn-2.0.77
  vendor/syn-2.0.87
@@ -923,28 +942,27 @@ Files-Excluded:
  vendor/tar-0.4.38
  vendor/tar-0.4.43
  vendor/tar-0.4.44
+ vendor/tar-0.4.45
  vendor/target-lexicon-0.13.4
  vendor/tempfile-3.14.0
  vendor/tempfile-3.16.0
  vendor/tempfile-3.19.1
  vendor/tempfile-3.20.0
  vendor/tempfile-3.23.0
+ vendor/tendril-0.4.3
  vendor/tera-1.19.1
  vendor/termcolor-1.2.0
  vendor/terminal_size-0.4.1
  vendor/termtree-0.5.1
  vendor/testing_table-0.3.0
  vendor/textwrap-0.16.1
- vendor/thin-vec-0.2.15
  vendor/thiserror-1.0.65
  vendor/thiserror-2.0.11
  vendor/thiserror-2.0.12
- vendor/thiserror-2.0.16
  vendor/thiserror-2.0.17
  vendor/thiserror-impl-1.0.65
  vendor/thiserror-impl-2.0.11
  vendor/thiserror-impl-2.0.12
- vendor/thiserror-impl-2.0.16
  vendor/thiserror-impl-2.0.17
  vendor/thread_local-1.1.4
  vendor/thread_local-1.1.8
@@ -954,10 +972,13 @@ Files-Excluded:
  vendor/tikv-jemalloc-sys-0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7
  vendor/time-0.3.37
  vendor/time-0.3.41
+ vendor/time-0.3.47
  vendor/time-core-0.1.2
  vendor/time-core-0.1.4
+ vendor/time-core-0.1.8
  vendor/time-macros-0.2.19
  vendor/time-macros-0.2.22
+ vendor/time-macros-0.2.27
  vendor/tinystr-0.7.6
  vendor/tinystr-0.8.1
  vendor/tinyvec-1.10.0
@@ -992,9 +1013,7 @@ Files-Excluded:
  vendor/toml_datetime-1.1.0+spec-1.1.0
  vendor/toml_edit-0.22.23
  vendor/toml_edit-0.22.26
- vendor/toml_parser-1.0.4
  vendor/toml_parser-1.1.0+spec-1.1.0
- vendor/toml_writer-1.0.4
  vendor/toml_writer-1.1.0+spec-1.1.0
  vendor/tower-0.4.13
  vendor/tower-0.5.2
@@ -1002,22 +1021,19 @@ Files-Excluded:
  vendor/tracing-0.1.37
  vendor/tracing-0.1.40
  vendor/tracing-0.1.41
- vendor/tracing-0.1.43
  vendor/tracing-attributes-0.1.28
  vendor/tracing-attributes-0.1.30
  vendor/tracing-core-0.1.30
  vendor/tracing-core-0.1.32
  vendor/tracing-core-0.1.33
  vendor/tracing-core-0.1.34
- vendor/tracing-core-0.1.35
  vendor/tracing-subscriber-0.3.19
  vendor/tracing-subscriber-0.3.20
- vendor/tracing-subscriber-0.3.22
  vendor/try-lock-0.2.4
  vendor/typeid-1.0.2
  vendor/typenum-1.16.0
  vendor/typenum-1.17.0
- vendor/typenum-1.19.0
+ vendor/typenum-1.20.0
  vendor/ucd-trie-0.1.5
  vendor/unicase-2.8.1
  vendor/unic-char-property-0.9.0
@@ -1055,9 +1071,12 @@ Files-Excluded:
  vendor/want-0.3.0
  vendor/wasi-0.11.0+wasi-snapshot-preview1
  vendor/wasi-0.13.3+wasi-0.2.2
- vendor/wasip2-1.0.1+wasi-0.2.4
+ vendor/wasip2-1.0.2+wasi-0.2.9
+ vendor/wasip2-1.0.3+wasi-0.2.9
+ vendor/wasip3-0.4.0+wasi-0.3.0-rc-2026-01-06
  vendor/wasm-bindgen-0.2.100
  vendor/wasm-bindgen-0.2.105
+ vendor/wasm-bindgen-0.2.122
  vendor/wasm-bindgen-0.2.84
  vendor/wasm-bindgen-0.2.93
  vendor/wasm-bindgen-backend-0.2.100
@@ -1068,23 +1087,30 @@ Files-Excluded:
  vendor/wasm-bindgen-futures-0.4.50
  vendor/wasm-bindgen-macro-0.2.100
  vendor/wasm-bindgen-macro-0.2.105
+ vendor/wasm-bindgen-macro-0.2.122
  vendor/wasm-bindgen-macro-0.2.84
  vendor/wasm-bindgen-macro-0.2.93
  vendor/wasm-bindgen-macro-support-0.2.100
  vendor/wasm-bindgen-macro-support-0.2.105
+ vendor/wasm-bindgen-macro-support-0.2.122
  vendor/wasm-bindgen-macro-support-0.2.84
  vendor/wasm-bindgen-macro-support-0.2.93
  vendor/wasm-bindgen-shared-0.2.100
  vendor/wasm-bindgen-shared-0.2.105
+ vendor/wasm-bindgen-shared-0.2.122
  vendor/wasm-bindgen-shared-0.2.84
  vendor/wasm-bindgen-shared-0.2.93
- vendor/wasmtime-internal-core-44.0.0
- vendor/wasmtime-internal-jit-icache-coherence-44.0.0
+ vendor/wasm-encoder-0.244.0
+ vendor/wasm-metadata-0.244.0
+ vendor/wasmparser-0.244.0
+ vendor/wasmtime-internal-core-45.0.0
+ vendor/wasmtime-internal-jit-icache-coherence-45.0.0
+ vendor/web_atoms-0.2.4
  vendor/webpki-roots-0.26.3
  vendor/web-sys-0.3.61
  vendor/web-sys-0.3.70
  vendor/web-sys-0.3.77
- vendor/web-sys-0.3.82
+ vendor/web-sys-0.3.99
  vendor/winapi-0.3.9
  vendor/winapi-i686-pc-windows-gnu-0.4.0
  vendor/winapi-util-0.1.11
@@ -1127,7 +1153,6 @@ Files-Excluded:
  vendor/windows-interface-0.59.3
  vendor/windows-link-0.1.1
  vendor/windows-link-0.1.3
- vendor/windows-link-0.2.0
  vendor/windows-numerics-0.2.0
  vendor/windows-numerics-0.3.1
  vendor/windows-registry-0.2.0
@@ -1145,12 +1170,10 @@ Files-Excluded:
  vendor/windows-sys-0.52.0
  vendor/windows-sys-0.59.0
  vendor/windows-sys-0.60.2
- vendor/windows-sys-0.61.0
  vendor/windows-sys-0.61.2
  vendor/windows-targets-0.48.5
  vendor/windows-targets-0.52.6
  vendor/windows-targets-0.53.0
- vendor/windows-targets-0.53.3
  vendor/windows-targets-0.53.5
  vendor/windows-threading-0.1.0
  vendor/windows_x86_64_gnu-0.48.5
@@ -1167,13 +1190,19 @@ Files-Excluded:
  vendor/windows_x86_64_msvc-0.53.1
  vendor/winnow-0.5.30
  vendor/winnow-0.6.26
+ vendor/winnow-0.7.13
  vendor/winnow-0.7.1
  vendor/winnow-0.7.9
  vendor/winnow-1.0.0
  vendor/winreg-0.50.0
  vendor/winsplit-0.1.0
- vendor/wit-bindgen-0.46.0
+ vendor/wit-bindgen-0.51.0
+ vendor/wit-bindgen-core-0.51.0
  vendor/wit-bindgen-rt-0.33.0
+ vendor/wit-bindgen-rust-0.51.0
+ vendor/wit-bindgen-rust-macro-0.51.0
+ vendor/wit-component-0.244.0
+ vendor/wit-parser-0.244.0
  vendor/write16-1.0.0
  vendor/writeable-0.5.5
  vendor/writeable-0.6.1
@@ -1183,16 +1212,21 @@ Files-Excluded:
  vendor/xattr-1.5.0
  vendor/yoke-0.7.5
  vendor/yoke-0.8.0
+ vendor/yoke-0.8.2
  vendor/yoke-derive-0.7.5
  vendor/yoke-derive-0.8.0
  vendor/zerocopy-0.7.32
  vendor/zerocopy-0.7.35
  vendor/zerocopy-0.8.17
  vendor/zerocopy-0.8.27
+ vendor/zerocopy-0.8.48
+ vendor/zerocopy-0.8.50
  vendor/zerocopy-derive-0.7.32
  vendor/zerocopy-derive-0.7.35
  vendor/zerocopy-derive-0.8.17
  vendor/zerocopy-derive-0.8.27
+ vendor/zerocopy-derive-0.8.48
+ vendor/zerocopy-derive-0.8.50
  vendor/zerofrom-0.1.5
  vendor/zerofrom-0.1.6
  vendor/zerofrom-derive-0.1.5
@@ -1202,9 +1236,9 @@ Files-Excluded:
  vendor/zerotrie-0.2.2
  vendor/zerovec-0.10.4
  vendor/zerovec-0.11.2
- vendor/zerovec-0.11.4
  vendor/zerovec-derive-0.10.3
  vendor/zerovec-derive-0.11.1
+ vendor/zlib-rs-0.6.3
 # DO NOT EDIT above, AUTOGENERATED
 
 Files: C*.md
@@ -1634,11 +1668,6 @@ Copyright: 2019-2024 Jack O'Connor <oconnor663@gmail.com>
 License: CC0-1.0 OR Apache-2.0 OR Apache-2.0 with LLVM exception
 Comment: see https://github.com/BLAKE3-team/BLAKE3
 
-Files: vendor/block2-*/*
-Copyright: 2014-2026 Mads Marquart <mads@marquart.dk>
-License: MIT
-Comment: see https://github.com/madsmtm/objc2
-
 Files: vendor/borsh-*/*
 Copyright: 2019-2024 Near Inc <hello@near.org>
 License: MIT OR Apache-2.0
@@ -1896,6 +1925,14 @@ Copyright: 2021-2024 Rollie Ma <rollie@rollie.dev>
 License: MIT
 Comment: see https://github.com/waltzofpearls/dateparser
 
+Files:
+ vendor/defmt-*/*
+ vendor/defmt-macros-*/*
+ vendor/defmt-parser-*/*
+Copyright: 2020-2026 The Knurling-rs developers
+License: MIT OR Apache-2.0
+Comment: see https://github.com/knurling-rs/defmt
+
 Files: vendor/deranged-*/*
 Copyright: 2020-2023 Jacob Pratt <jacob@jhpratt.dev>
 License: MIT OR Apache-2.0
@@ -1931,12 +1968,6 @@ Files: vendor/diff-*/*
 Copyright: 2015-2017 Utkarsh Kukreti <utkarshkukreti@gmail.com>
 License: MIT or Apache-2.0
 Comment: see https://github.com/utkarshkukreti/diff.rs
-
-Files: vendor/dispatch2-0.*/*
-Copyright: 2014-2026 Mads Marquart <mads@marquart.dk>
-           2014-2026 Mary <mary@mary.zone>
-License: Zlib OR Apache-2.0 OR MIT
-Comment: see https://github.com/madsmtm/objc2
 
 Files:
  vendor/anyhow-*/*
@@ -2185,11 +2216,6 @@ Files: vendor/fst-*/*
 Copyright: 2015-2023 Andrew Gallant <jamslam@gmail.com>
 License: Unlicense or MIT
 Comment: see https://github.com/BurntSushi/fst
-
-Files: vendor/futf-*/*
-Copyright: 2015-2018 Keegan McAllister <kmcallister@mozilla.com>
-License: MIT  or  Apache-2.0
-Comment: see https://github.com/servo/futf
 
 Files:
  vendor/generic-array-*/*
@@ -2505,25 +2531,21 @@ Copyright: 2018-2026 David Tolnay <dtolnay@gmail.com>
 License: MIT OR Apache-2.0
 Comment: see https://github.com/dtolnay/inventory
 
-Files: vendor/io-close-0.*/*
-Copyright: 2020-2021 wufz
-License: MIT OR Apache-2.0
-Comment: see https://gitlab.com/wufz/io-close
-
 Files: vendor/ipnet-2.*/*
 Copyright: 2017-2025 Kris Price <kris@krisprice.nz>
 License: MIT OR Apache-2.0
 Comment: see https://github.com/krisprice/ipnet
 
-Files: vendor/iri-string-0.*/*
-Copyright: 2019-2025 YOSHIOKA Takuma <nop_thread@nops.red>
-License: MIT OR Apache-2.0
-Comment: see https://github.com/lo48576/iri-string
-
 Files: vendor/is_executable-*/*
 Copyright: 2017-2024 Nick Fitzgerald <fitzgen@gmail.com>
 License: Apache-2.0 or MIT
 Comment: see https://github.com/fitzgen/is_executable
+
+Files: vendor/is-terminal-*/*
+Copyright: 2022-2025 softprops <d.tangren@gmail.com>
+           2022-2025 Dan Gohman <dev@sunfishcode.online>
+License: MIT
+Comment: see https://github.com/sunfishcode/is-terminal
 
 Files: vendor/is_terminal_polyfill-*/*
 Copyright: 2023-2024 Ed Page <eopage@gmail.com>
@@ -2662,6 +2684,12 @@ Copyright: 2018-2019 Thomas Hurst <tom@hur.st>
 License: MIT
 Comment: see https://github.com/Freaky/rust-linereader.git
 
+Files: vendor/linked-hash-map-*/*
+Copyright: 2015-2022 Stepan Koltsov <stepan.koltsov@gmail.com>
+           2015-2022 Andrew Paseltiner <apaseltiner@gmail.com>
+License: MIT or Apache-2.0
+Comment: see https://github.com/contain-rs/linked-hash-map
+
 Files: vendor/linux-raw-sys-*/*
 Copyright: 2021-2022 Dan Gohman <dev@sunfishcode.online>
 License: Apache-2.0 with LLVM exception OR Apache-2.0 OR MIT
@@ -2678,21 +2706,10 @@ Copyright: 2016-2022 Markus Westerlind <marwes91@gmail.com>
 License: MIT
 Comment: see https://github.com/gluon-lang/lsp-types
 
-Files: vendor/mac-*/*
-Copyright: 2014-2017 Jonathan Reem <jonathan.reem@gmail.com>
-License: MIT
-Comment:
- see https://github.com/reem/rust-mac.git
-
 Files: vendor/matchers-*/*
 Copyright: 2019-2019 Eliza Weisman <eliza@buoyant.io>
 License: MIT
 Comment: see https://github.com/hawkw/matchers
-
-Files: vendor/match_token-0.*/*
-Copyright: 2014-2025 UNKNOWN AUTHORS
-License: MIT OR Apache-2.0
-Comment: see https://github.com/servo/html5ever
 
 Files: vendor/maybe-async-*/*
 Copyright: 2020-2024 Guoli Lyu <guoli-lv@hotmail.com>
@@ -2832,11 +2849,6 @@ Files: vendor/num_cpus-*/*
 Copyright: 2015 Sean McArthur <sean.monstar@gmail.com>
 License: MIT
 Comment: see https://github.com/seanmonstar/num_cpus
-
-Files: vendor/objc2-*/*
-Copyright: 2014-2026 Mads Marquart <mads@marquart.dk>
-License: MIT
-Comment: see https://github.com/madsmtm/objc2
 
 Files:
  vendor/object-*/*
@@ -3002,11 +3014,6 @@ License: Apache-2.0 or MIT
 Comment:
  see https://github.com/taiki-e/pin-project-lite
 
-Files: vendor/plain-0.*/*
-Copyright: 2017-2020 jzr
-License: MIT or Apache-2.0
-Comment: see https://github.com/randomites/plain
-
 Files:
  vendor/plotters-*/*
  vendor/plotters-backend-*/*
@@ -3052,18 +3059,26 @@ Copyright: 2019-2024 Roman Koblov <penpen938@me.com>
 License: MIT
 Comment: see https://github.com/romankoblov/prettydiff
 
-Files: vendor/prettyplease-*/*
-Copyright: 2022-2026 David Tolnay <dtolnay@gmail.com>
+Files: vendor/pretty_env_logger-*/*
+Copyright: 2016-2023 Sean McArthur <sean@seanmonstar>
+License: MIT or Apache-2.0
+Comment: see https://github.com/seanmonstar/pretty-env-logger
+
+Files:
+ vendor/proc-macro-error2-*/*
+ vendor/proc-macro-error-attr2-*/*
+Copyright: 2019-2024 CreepySkeleton <creepy-skeleton@yandex.ru>
+           2019-2024 GnomedDev <david2005thomas@gmail.com>
 License: MIT OR Apache-2.0
-Comment: see https://github.com/dtolnay/prettyplease
+Comment: see https://github.com/GnomedDev/proc-macro-error-2
 
 Files: vendor/proc-macro-hack-*/*
 Copyright: 2016-2022 David Tolnay <dtolnay@gmail.com>
 License: MIT OR Apache-2.0
 Comment: see https://github.com/dtolnay/proc-macro-hack
 
-Files: vendor/process-wrap-8.*/*
-Copyright: 2021-2024 Félix Saparelli <felix@passcod.name>
+Files: vendor/process-wrap-*/*
+Copyright: 2021-2026 Félix Saparelli <felix@passcod.name>
 License: Apache-2.0 OR MIT
 Comment: see https://github.com/watchexec/process-wrap
 
@@ -3109,12 +3124,22 @@ Copyright: 2015-2019 mcarton <cartonmartin+git@gmail.com>
 License: MIT
 Comment: see https://github.com/mcarton/rust-punycode.git
 
+Files: vendor/quickcheck-*/*
+Copyright: 2014-2026 Andrew Gallant <jamslam@gmail.com>
+License: Unlicense OR MIT
+Comment: see https://github.com/BurntSushi/quickcheck
+
 Files: vendor/quick-error-*/*
 Copyright:
  2015-2023 Paul Colomiets <paul@colomiets.name>
  2015-2023 Colin Kiegel <kiegel@gmx.de>
 License: MIT or Apache-2.0
 Comment: see http://github.com/tailhook/quick-error
+
+Files: vendor/quick-xml-*/*
+Copyright: 2016-2021 Johann Tuffe <tafia973@gmail.com>
+License: MIT
+Comment: see https://github.com/tafia/quick-xml
 
 Files: vendor/quine-mc_cluskey-*/*
 Copyright: 2016-2016 Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>
@@ -3281,6 +3306,11 @@ Copyright: 2019-2024 Moritz Borcherding <moritz.borcherding@web.de>
 License: MIT
 Comment: see https://github.com/KillingSpark/zstd-rs
 
+Files: vendor/ryu-*/*
+Copyright: 2018-2026 David Tolnay <dtolnay@gmail.com>
+License: Apache-2.0 OR BSL-1.0
+Comment: see https://github.com/dtolnay/ryu
+
 Files: 
  vendor/salsa-0.*/*
  vendor/salsa-macro-rules-0.*/*
@@ -3365,6 +3395,22 @@ Files: vendor/serde-value-*/*
 Copyright: 2016-2020 arcnmx
 License: MIT
 Comment: see https://github.com/arcnmx/serde-value
+
+Files: vendor/serde_with-*/*
+Copyright: 2017-2026 Jonas Bushart
+           2017-2026 Marcin Kaźmierczak
+License: MIT OR Apache-2.0
+Comment: see https://github.com/jonasbb/serde_with/
+
+Files: vendor/serde_with_macros-*/*
+Copyright: 2017-2026 Jonas Bushart
+License: MIT OR Apache-2.0
+Comment: see https://github.com/jonasbb/serde_with/
+
+Files: vendor/serde_yaml-*/*
+Copyright: 2016-2024 David Tolnay <dtolnay@gmail.com>
+License: MIT OR Apache-2.0
+Comment: see https://github.com/dtolnay/serde-yaml
 
 Files: vendor/sharded-slab-*/*
 Copyright: 2019-2020 Eliza Weisman <eliza@buoyant.io>
@@ -3509,6 +3555,12 @@ Files: vendor/syntect-5.*/*
 Copyright: 2016-2024 Tristan Hume <tristan@thume.ca>
 License: MIT
 Comment: see https://github.com/trishume/syntect
+
+Files: vendor/syscalls-0.6.18/*
+Copyright: 2019-2026 Jason White <rust@jasonwhite.io>
+           2019-2026 Baojun Wang <wangbj@gmail.com>
+License: BSD-2-Clause
+Comment: see https://github.com/jasonwhite/syscalls
 
 Files: vendor/sysinfo-*/*
 Copyright: 2015-2022 Guillaume Gomez <guillaume1.gomez@gmail.com>
@@ -3936,6 +3988,7 @@ Comment: see https://github.com/bytecodealliance/wasm-component-ld
 
 Files:
  vendor/wasmparser-*/*
+ vendor/wasmprinter-*/*
  vendor/wasm-metadata-*/*
  vendor/wast-*/*
  vendor/wat-*/*
@@ -3977,9 +4030,6 @@ Comment: see https://github.com/winnow-rs/winnow
 Files: 
  vendor/wit-bindgen-rt-0.*/*
  vendor/wit-bindgen-0.*/*
- vendor/wit-bindgen-core-0.*/*
- vendor/wit-bindgen-rust-0.*/*
- vendor/wit-bindgen-rust-macro-0.*/*
 Copyright: 2019-2026 Alex Crichton <alex@alexcrichton.com>
 License: Apache-2.0 with LLVM exception or Apache-2.0 or MIT
 Comment: see https://github.com/bytecodealliance/wit-bindgen
@@ -3988,6 +4038,17 @@ Files: vendor/xattr-*/*
 Copyright: 2015-2017 Steven Allen <steven@stebalien.com>
 License: MIT or Apache-2.0
 Comment: see https://github.com/Stebalien/xattr
+
+Files: vendor/xml-*/*
+Copyright: 2014-2026 Vladimir Matveev <vmatveev@citrine.cc>
+           2014-2026 Kornel (https://github.com/kornelski)
+License: MIT
+Comment: see https://github.com/kornelski/xml-rs
+
+Files: vendor/yaml-rust-*/*
+Copyright: 2015-2021 Yuheng Chen <yuhengchen@sensetime.com>
+License: MIT or Apache-2.0
+Comment: see https://github.com/chyh1990/yaml-rust
 
 Files: vendor/yansi-*/*
 Copyright: 2017-2022 Sergio Benitez <sb@sergio.bz>

@@ -41,7 +41,6 @@ compiler/rustc_codegen_cranelift/docs/dwarf.md
 compiler/rustc_codegen_gcc/.github/workflows/stdarch.yml
 compiler/rustc_codegen_gcc/Readme.md
 compiler/rustc_codegen_gcc/doc/tips.md
-compiler/rustc_incremental/src/errors.rs
 library/backtrace/src/windows_sys.rs
 library/core/src/ffi/c_*.md
 library/portable-simd/*.md
@@ -257,9 +256,6 @@ vendor/lexopt-0.*/DESIGN.md
 vendor/linux-raw-sys-*/src/s390x/ptrace.rs
 vendor/mdbook-html-*/src/html/admonitions.rs
 vendor/nu-ansi-term-*/src/style.rs
-vendor/objc2-*/src/topics/alternatives.md
-vendor/objc2-*/src/topics/cross_compiling.md
-vendor/objc2-*/src/topics/interior_mutability.md
 vendor/oorandom-*/tarpaulin-report.html
 vendor/openssl-*/src/dh.rs
 vendor/openssl-*/src/ec.rs
@@ -271,8 +267,6 @@ vendor/portable-atomic-*/src/imp/atomic128/README.md
 vendor/portable-atomic-*/src/imp/interrupt/README.md
 vendor/portable-atomic-*/src/lib.rs
 vendor/portable-atomic-1.*/src/imp/atomic64/README.md
-vendor/prettyplease-*/examples/input.rs
-vendor/prettyplease-*/examples/output.rustfmt.rs
 vendor/pulldown-cmark-*/tests/suite/footnotes.rs
 vendor/pulldown-cmark-*/tests/suite/old_footnotes.rs
 vendor/rustc-demangle-*/src/legacy.rs
@@ -549,8 +543,6 @@ vendor/color-eyre-*/pictures/minimal.png
 vendor/color-eyre-*/pictures/short.png
 vendor/mdbook-*/front-end/images/favicon.png
 vendor/mdbook-*/front-end/images/favicon.svg
-vendor/petgraph-0.*/assets/*saurus*.png
-vendor/petgraph-0.*/assets/*saurus*.svg
 vendor/pretty_assertions-*/examples/*.png
 
 # Example code
@@ -558,7 +550,6 @@ vendor/annotate-snippets-*/examples/expected_type.svg
 vendor/annotate-snippets-*/examples/footer.svg
 vendor/annotate-snippets-*/examples/format.svg
 vendor/annotate-snippets-*/examples/multislice.svg
-vendor/html5ever-*/examples/capi/tokenize.c
 vendor/stringdex-0.*/examples/index.html
 vendor/stringdex-0.*/examples/searcher.js
 vendor/sysinfo-*/examples/simple.c
@@ -751,6 +742,8 @@ vendor/schemars-*/tests/integration/snapshots/schemars/tests/integration/*.json
 vendor/sec1-*/tests/examples/p256-priv.der
 vendor/sec1-*/tests/examples/p256-priv.pem
 vendor/serde_json-*/tests/lexical/parse.rs
+vendor/serde_with-*/tests/schemars*/*.json
+vendor/serde_with-*/tests/schemars*/*/*.json
 vendor/sha1-*/tests/data/sha1.blb
 vendor/sha1-*/tests/data/sha1_kat.blb
 vendor/sha1-*/tests/data/sha1_serialization.bin
@@ -843,21 +836,21 @@ library/compiler-builtins/libm-test/src/precision.rs
 library/compiler-builtins/libm-test/src/test_traits.rs
 library/compiler-builtins/libm-test/tests/standalone.rs
 library/compiler-builtins/libm/src/math/atan.rs
-library/compiler-builtins/libm/src/math/sqrt.rs (text/x-Algol68)
+library/compiler-builtins/libm/src/math/sqrt.rs
 library/compiler-builtins/libm/src/math/support/big/tests.rs
 library/proc_macro/src/bridge/client.rs
 library/std/src/sys/process/unix/unix.rs
 library/stdarch/crates/core_arch/src/x86/kl.rs
 library/stdarch/crates/stdarch-verify/src/lib.rs
-library/vendor/gimli-*/src/read/aranges.rs (text/x-Algol68)
-library/vendor/gimli-*/src/read/line.rs (text/x-Algol68)
-library/vendor/gimli-*/src/read/loclists.rs (text/x-Algol68)
-library/vendor/gimli-*/src/read/lookup.rs (text/x-Algol68)
-library/vendor/gimli-*/src/read/rnglists.rs (text/x-Algol68)
-library/vendor/gimli-*/src/read/unit.rs (text/x-Algol68)
-library/vendor/miniz_oxide-*/src/deflate/mod.rs (text/x-Algol68)
-library/vendor/miniz_oxide-*/src/inflate/mod.rs (text/x-Algol68)
-library/vendor/shlex-*/src/lib.rs (text/x-Algol68)
+library/vendor/gimli-*/src/read/aranges.rs
+library/vendor/gimli-*/src/read/line.rs
+library/vendor/gimli-*/src/read/loclists.rs
+library/vendor/gimli-*/src/read/lookup.rs
+library/vendor/gimli-*/src/read/rnglists.rs
+library/vendor/gimli-*/src/read/unit.rs
+library/vendor/miniz_oxide-*/src/deflate/mod.rs
+library/vendor/miniz_oxide-*/src/inflate/mod.rs
+library/vendor/shlex-*/src/lib.rs
 src/doc/reference/tools/grammar/src/lib.rs
 src/doc/reference/tools/mdbook-spec/src/grammar.rs
 src/librustdoc/html/markdown/tests.rs
@@ -939,7 +932,7 @@ vendor/gimli*/src/read/rnglists.rs
 vendor/gimli*/src/read/unit.rs
 vendor/gix-config-*/src/file/init/mod.rs
 vendor/gix-config-*/src/parse/events.rs
-vendor/gix-config-*/src/parse/from_bytes/tests.rs (text/x-Algol68)
+vendor/gix-config-*/src/parse/from_bytes/tests.rs
 vendor/gix-date-*/src/parse/*.rs
 vendor/gix-discover-*/src/is.rs
 vendor/gix-features-*/src/parallel/mod.rs
@@ -947,17 +940,15 @@ vendor/gix-features-*/src/parallel/reduce.rs
 vendor/gix-features-*/src/zlib/mod.rs
 vendor/gix-features-*/src/zlib/stream/deflate/mod.rs
 vendor/gix-features-*/src/zlib/stream/inflate.rs
-vendor/gix-imara-diff-*/src/lib.rs (text/x-Algol68)
-vendor/gix-merge-*/src/blob/builtin_driver/text/function.rs
-vendor/gix-object-*/src/commit/mod.rs (text/x-Algol68)
+vendor/gix-imara-diff-*/src/lib.rs
+vendor/gix-object-*/src/commit/mod.rs
 vendor/gix-object-*/src/commit/ref_iter.rs
-vendor/gix-object-*/src/tag/mod.rs (text/x-Algol68)
+vendor/gix-object-*/src/tag/mod.rs
 vendor/gix-object-*/src/tag/ref_iter.rs
 vendor/gix-odb-*/src/store_impls/loose/find.rs
 vendor/gix-path-*/src/env/git/tests.rs
 vendor/gix-pathspec-*/src/lib.rs
 vendor/gix-pathspec-*/src/parse.rs
-vendor/gix-ref-*/src/store/packed/decode.rs
 vendor/gix-ref-*/src/store/packed/decode/tests.rs
 vendor/gix-revision-*/src/spec/parse/function.rs
 vendor/gix-url-*/src/lib.rs
