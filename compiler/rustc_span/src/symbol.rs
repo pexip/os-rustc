@@ -188,6 +188,7 @@ symbols! {
         Clone,
         CoercePointee,
         CoercePointeeValidated,
+        CoerceShared,
         CoerceUnsized,
         Const,
         ConstParamTy,
@@ -238,6 +239,7 @@ symbols! {
         Input,
         Int,
         Into,
+        IntoAsyncIterator,
         IntoFuture,
         IntoIterator,
         IntoIteratorItem,
@@ -270,6 +272,7 @@ symbols! {
         PartialOrd,
         Pending,
         PinDerefMutHelper,
+        PinMacroHelper,
         Pointer,
         Poll,
         Range,
@@ -425,6 +428,7 @@ symbols! {
         asm,
         asm_cfg,
         asm_const,
+        asm_const_ptr,
         asm_experimental_arch,
         asm_experimental_reg,
         asm_goto,
@@ -515,7 +519,6 @@ symbols! {
         await_macro,
         backchain,
         backend_repr,
-        bcmp_fn,
         begin_panic,
         bench,
         bevy_ecs,
@@ -581,7 +584,6 @@ symbols! {
         cfg_accessible,
         cfg_attr,
         cfg_attr_multi,
-        cfg_attr_trace: "<cfg_attr_trace>", // must not be a valid identifier
         cfg_boolean_literals,
         cfg_contract_checks,
         cfg_doctest,
@@ -598,15 +600,16 @@ symbols! {
         cfg_target_has_atomic,
         cfg_target_has_atomic_equal_alignment,
         cfg_target_has_reliable_f16_f128,
+        cfg_target_has_threads,
         cfg_target_object_format,
         cfg_target_thread_local,
         cfg_target_vendor,
-        cfg_trace: "<cfg_trace>", // must not be a valid identifier
         cfg_ub_checks,
         cfg_version,
         cfi,
         cfi_encoding,
         char,
+        checked_type_aliases,
         clflushopt_target_feature,
         client,
         clippy,
@@ -615,6 +618,7 @@ symbols! {
         clone_closures,
         clone_fn,
         clone_from,
+        close_fn,
         closure,
         closure_lifetime_binder,
         closure_to_fn_coercion,
@@ -650,6 +654,7 @@ symbols! {
         compiler_copy,
         compiler_fence,
         compiler_move,
+        complex,
         concat,
         concat_bytes,
         conservative_impl_trait,
@@ -736,6 +741,7 @@ symbols! {
         cosf64,
         cosf128,
         count,
+        covariant_unsafe_cell,
         coverage,
         coverage_attribute,
         cr,
@@ -819,8 +825,10 @@ symbols! {
         diagnostic_on_unknown,
         diagnostic_on_unmatch_args,
         diagnostic_on_unmatched_args,
+        diagnostic_opaque,
         dialect,
         direct,
+        direct_const_arg,
         discriminant_kind,
         discriminant_type,
         discriminant_value,
@@ -964,6 +972,8 @@ symbols! {
         field_projections,
         field_representing_type,
         field_representing_type_actual_type_id,
+        field_representing_type_name,
+        field_representing_type_offset,
         field_representing_type_raw,
         field_type,
         fields,
@@ -1169,8 +1179,10 @@ symbols! {
         lang,
         lang_items,
         large_assignments,
+        largest_niche,
         last,
         lasx,
+        late_bound_turbofishing,
         lateout,
         lazy_normalization_consts,
         lazy_type_alias,
@@ -1248,6 +1260,7 @@ symbols! {
         macro_reexport,
         macro_use,
         macro_vis_matcher,
+        macroless_generic_const_args,
         macros_in_extern,
         main,
         managed_boxes,
@@ -1284,11 +1297,7 @@ symbols! {
         mem_variant_count,
         mem_zeroed,
         member_constraints,
-        memcmp_fn,
-        memcpy_fn,
-        memmove_fn,
         memory,
-        memset_fn,
         memtag,
         message,
         meta,
@@ -1380,6 +1389,7 @@ symbols! {
         naked_functions_rustic_abi,
         naked_functions_target_feature,
         name,
+        named_fn_trait_parameters,
         names,
         native_link_modifiers,
         native_link_modifiers_as_needed,
@@ -1535,6 +1545,7 @@ symbols! {
         panic_misaligned_pointer_dereference,
         panic_nounwind,
         panic_null_pointer_dereference,
+        panic_null_reference_constructed,
         panic_runtime,
         panic_str_2015,
         panic_unwind,
@@ -1688,6 +1699,8 @@ symbols! {
         reg_ptr,
         reg_upper,
         register_attr,
+        register_attribute_tool,
+        register_lint_tool,
         register_tool,
         relaxed_adts,
         relaxed_struct_unsize,
@@ -1737,6 +1750,7 @@ symbols! {
         rust_analyzer,
         rust_begin_unwind,
         rust_cold_cc,
+        rust_dash_call: "rust-call",
         rust_eh_personality,
         rust_future,
         rust_logo,
@@ -1753,11 +1767,13 @@ symbols! {
         rustc_allocator_zeroed_variant,
         rustc_allow_const_fn_unstable,
         rustc_allow_incoherent_impl,
+        rustc_allow_lifetime_dependent_specialization,
         rustc_allowed_through_unstable_modules,
         rustc_as_ptr,
         rustc_attrs,
         rustc_autodiff,
         rustc_builtin_macro,
+        rustc_canonical_symbol,
         rustc_capture_analysis,
         rustc_clean,
         rustc_coherence_is_core,
@@ -1775,6 +1791,7 @@ symbols! {
         rustc_deprecated_safe_2024,
         rustc_diagnostic_item,
         rustc_diagnostic_macros,
+        rustc_diagnostic_opaque,
         rustc_do_not_const_check,
         rustc_doc_primitive,
         rustc_driver,
@@ -1828,6 +1845,7 @@ symbols! {
         rustc_objc_selector,
         rustc_offload_kernel,
         rustc_on_unimplemented,
+        rustc_panics_when_zero,
         rustc_paren_sugar,
         rustc_partition_codegened,
         rustc_partition_reused,
@@ -1858,7 +1876,6 @@ symbols! {
         rustc_trivial_field_reads,
         // FIXME(#159429): temporary rename to avoid `#[unroll]` nameres ambiguity
         rustc_unroll,
-        rustc_unsafe_specialization_marker,
         rustdoc,
         rustdoc_internals,
         rustdoc_missing_doc_code_examples,
@@ -2049,7 +2066,6 @@ symbols! {
         strict_provenance_lints,
         string_deref_patterns,
         stringify,
-        strlen_fn,
         struct_field_attributes,
         struct_inherit,
         struct_variant,
@@ -2087,6 +2103,7 @@ symbols! {
         target_has_reliable_f16_math,
         target_has_reliable_f128,
         target_has_reliable_f128_math,
+        target_has_threads,
         target_object_format,
         target_os,
         target_pointer_width,
@@ -2136,6 +2153,7 @@ symbols! {
         truncf32,
         truncf64,
         truncf128,
+        try_as_dyn,
         try_blocks,
         try_blocks_heterogeneous,
         try_capture,
@@ -2159,9 +2177,12 @@ symbols! {
         type_id_eq,
         type_id_field_representing_type,
         type_id_fields,
+        type_id_generics,
+        type_id_is_signed,
         type_id_variants,
         type_id_vtable,
         type_info,
+        type_info_generic,
         type_ir,
         type_ir_infer_ctxt_like,
         type_ir_inherent,
@@ -2290,7 +2311,6 @@ symbols! {
         va_copy,
         va_end,
         va_list,
-        va_start,
         val,
         validity,
         value,
@@ -2319,6 +2339,7 @@ symbols! {
         vgpr384,
         vgpr512,
         vgpr1024,
+        view_type,
         view_types,
         vis,
         visible_private_types,
@@ -2654,6 +2675,7 @@ impl Symbol {
 
     /// Maps a string to its interned representation.
     #[rustc_diagnostic_item = "SymbolIntern"]
+    #[inline]
     pub fn intern(str: &str) -> Self {
         with_session_globals(|session_globals| session_globals.symbol_interner.intern_str(str))
     }
@@ -2666,6 +2688,7 @@ impl Symbol {
     /// interner. Interners are long-lived, and there are very few of them, and
     /// this function is typically used for short-lived things, so in practice
     /// it works out ok.
+    #[inline]
     pub fn as_str(&self) -> &str {
         with_session_globals(|session_globals| unsafe {
             std::mem::transmute::<&str, &str>(session_globals.symbol_interner.get_str(*self))
@@ -2904,9 +2927,13 @@ pub mod kw {
 ///
 /// Given that `sym` is imported, use them like `sym::symbol_name`.
 /// For example `sym::rustfmt` or `sym::u8`.
+#[diagnostic::on_unknown(
+    label = "`{Unresolved}` is not a pre-interned symbol",
+    note = "consider adding `{Unresolved}` to the `symbols!` invocation in compiler/rustc_span/src/symbol.rs"
+)]
 pub mod sym {
-    // Used from a macro in `librustc_feature/accepted.rs`
     use super::Symbol;
+    // Used from a macro in `librustc_feature/accepted.rs`
     pub use super::kw::MacroRules as macro_rules;
     #[doc(inline)]
     pub use super::sym_generated::*;

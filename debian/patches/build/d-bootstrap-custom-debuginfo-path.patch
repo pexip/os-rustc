@@ -7,7 +7,6 @@ Forwarded: not-needed
 ---
  src/bootstrap/src/lib.rs                           | 22 ++--------------------
  .../remap_path_prefix/issue-73167-remap-std.rs     |  2 +-
- tests/run-make/remap-path-prefix-std/rmake.rs      |  2 +-
  tests/rustdoc-ui/track-diagnostics.rs              |  1 +
  tests/ui/extern/extern-types-field-offset.rs       |  1 +
  tests/ui/hygiene/panic-location.rs                 |  1 +
@@ -28,13 +27,13 @@ Forwarded: not-needed
  tests/ui/track-diagnostics/track4.rs               |  1 +
  tests/ui/track-diagnostics/track5.rs               |  1 +
  tests/ui/track-diagnostics/track6.rs               |  1 +
- 23 files changed, 36 insertions(+), 36 deletions(-)
+ 22 files changed, 35 insertions(+), 35 deletions(-)
 
 diff --git a/src/bootstrap/src/lib.rs b/src/bootstrap/src/lib.rs
-index 2231e08..8df0016 100644
+index eb68daa..816cbe8 100644
 --- a/src/bootstrap/src/lib.rs
 +++ b/src/bootstrap/src/lib.rs
-@@ -1236,27 +1236,9 @@ impl Build {
+@@ -1174,27 +1174,9 @@ impl Build {
  
          match which {
              GitRepo::Rustc => {
@@ -77,18 +76,6 @@ index eb61016..9119c1d 100644
  fn main() {
      std::thread::spawn(|| {
          println!("hello");
-diff --git a/tests/run-make/remap-path-prefix-std/rmake.rs b/tests/run-make/remap-path-prefix-std/rmake.rs
-index bf8bdf0..46219a4 100644
---- a/tests/run-make/remap-path-prefix-std/rmake.rs
-+++ b/tests/run-make/remap-path-prefix-std/rmake.rs
-@@ -48,6 +48,6 @@ fn main() {
-     llvm_dwarfdump()
-         .input("libstd.rlib")
-         .run()
--        .assert_stdout_contains("/rustc/")
-+        .assert_stdout_contains_regex("/usr/src/rustc-[^/]+/")
-         .assert_stdout_not_contains(source_root().to_string_lossy());
- }
 diff --git a/tests/rustdoc-ui/track-diagnostics.rs b/tests/rustdoc-ui/track-diagnostics.rs
 index f7f0c98..5d649e4 100644
 --- a/tests/rustdoc-ui/track-diagnostics.rs
@@ -335,7 +322,7 @@ index 145b2a3..593624f 100644
  fn main() {
      let _moved @ _from = String::from("foo");
 diff --git a/tests/ui/track-diagnostics/track3.rs b/tests/ui/track-diagnostics/track3.rs
-index 144f279..f05f443 100644
+index f622457..98793bb 100644
 --- a/tests/ui/track-diagnostics/track3.rs
 +++ b/tests/ui/track-diagnostics/track3.rs
 @@ -5,6 +5,7 @@

@@ -7,23 +7,22 @@ Content-Transfer-Encoding: 8bit
 
 this test is intended for development, we can ignore it for package builds.
 
-
 Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
 ---
  src/bootstrap/src/core/build_steps/test.rs | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/bootstrap/src/core/build_steps/test.rs b/src/bootstrap/src/core/build_steps/test.rs
-index a2d05f8..5f12200 100644
+index f8f92d6..fbd6bc8 100644
 --- a/src/bootstrap/src/core/build_steps/test.rs
 +++ b/src/bootstrap/src/core/build_steps/test.rs
-@@ -1656,7 +1656,8 @@ HELP: to skip test's attempt to check tidiness, pass `--skip src/tools/tidy` to
+@@ -1733,7 +1733,8 @@ HELP: to skip test's attempt to check tidiness, pass `--skip src/tools/tidy` to
              eprintln!(
                  "x.py completions were changed; run `x.py run generate-completions` to update them"
              );
--            crate::exit!(1);
+-            helpers::exit_process(1);
 +            // Debian: we don't care about this
-+            //crate::exit!(1);
++            //helpers::exit_process(1);
          }
  
          builder.info("x.py help check");

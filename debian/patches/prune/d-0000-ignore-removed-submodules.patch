@@ -7,28 +7,28 @@ order to both reduce the orig tarball and the vendored crates within.
 
 Forwarded: not-needed
 ---
- Cargo.toml                                          |  5 -----
- src/bootstrap/bootstrap.py                          |  4 ----
- src/bootstrap/src/core/build_steps/vendor.rs        |  5 -----
- src/bootstrap/src/core/builder/cargo.rs             |  5 +----
- src/bootstrap/src/core/builder/mod.rs               | 21 ---------------------
- src/build_helper/src/util.rs                        |  2 ++
- .../crates/rust-analyzer/src/config.rs              |  3 ++-
- 7 files changed, 5 insertions(+), 40 deletions(-)
+ Cargo.toml                                         |  5 -----
+ src/bootstrap/bootstrap.py                         |  4 ----
+ src/bootstrap/src/core/build_steps/vendor.rs       |  5 -----
+ src/bootstrap/src/core/builder/cargo.rs            |  5 +----
+ src/bootstrap/src/core/builder/mod.rs              | 24 ----------------------
+ src/build_helper/src/util.rs                       |  2 ++
+ .../crates/rust-analyzer/src/config.rs             |  3 ++-
+ 7 files changed, 5 insertions(+), 43 deletions(-)
 
 diff --git a/Cargo.toml b/Cargo.toml
-index 67c7a9d..e273c4b 100644
+index 0d36c3f..846c877 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -9,7 +9,6 @@ members = [
-   "src/rustc-std-workspace/rustc-std-workspace-std",
+@@ -10,7 +10,6 @@ members = [
    "src/rustdoc-json-types",
+   "src/shim_utils",
    "src/tools/build-manifest",
 -  "src/tools/bump-stage0",
    "src/tools/cargotest",
    "src/tools/clippy",
    "src/tools/clippy/clippy_dev",
-@@ -26,12 +25,8 @@ members = [
+@@ -27,12 +26,8 @@ members = [
    "src/tools/lint-docs",
    "src/tools/lld-wrapper",
    "src/tools/llvm-bitcode-linker",
@@ -57,7 +57,7 @@ index fcec091..9d05de9 100644
              args.append("--features")
              args.append("build-metrics")
 diff --git a/src/bootstrap/src/core/build_steps/vendor.rs b/src/bootstrap/src/core/build_steps/vendor.rs
-index 519f134..117c7b9 100644
+index 1bf9331..a998dc9 100644
 --- a/src/bootstrap/src/core/build_steps/vendor.rs
 +++ b/src/bootstrap/src/core/build_steps/vendor.rs
 @@ -21,15 +21,10 @@ pub fn default_paths_to_vendor(builder: &Builder<'_>) -> Vec<(PathBuf, Vec<&'sta
@@ -77,10 +77,10 @@ index 519f134..117c7b9 100644
      .into_iter()
      .map(|(path, submodules)| (builder.src.join(path), submodules))
 diff --git a/src/bootstrap/src/core/builder/cargo.rs b/src/bootstrap/src/core/builder/cargo.rs
-index db3f393..f1c0619 100644
+index cd4e40a..14c4f44 100644
 --- a/src/bootstrap/src/core/builder/cargo.rs
 +++ b/src/bootstrap/src/core/builder/cargo.rs
-@@ -1381,10 +1381,7 @@ impl Builder<'_> {
+@@ -1411,10 +1411,7 @@ impl Builder<'_> {
              }
          }
  
@@ -93,10 +93,10 @@ index db3f393..f1c0619 100644
          }
  
 diff --git a/src/bootstrap/src/core/builder/mod.rs b/src/bootstrap/src/core/builder/mod.rs
-index 66e14da..b6141bd 100644
+index c21322740f..e7ee77c 100644
 --- a/src/bootstrap/src/core/builder/mod.rs
 +++ b/src/bootstrap/src/core/builder/mod.rs
-@@ -776,8 +776,6 @@ impl<'a> Builder<'a> {
+@@ -754,8 +754,6 @@ impl<'a> Builder<'a> {
                  tool::Linkchecker,
                  tool::CargoTest,
                  tool::Compiletest,
@@ -105,7 +105,7 @@ index 66e14da..b6141bd 100644
                  tool::RustInstaller,
                  tool::FeaturesStatusDump,
                  tool::Cargo,
-@@ -786,17 +784,8 @@ impl<'a> Builder<'a> {
+@@ -764,18 +762,8 @@ impl<'a> Builder<'a> {
                  tool::Rustdoc,
                  tool::Clippy,
                  tool::CargoClippy,
@@ -118,22 +118,24 @@ index 66e14da..b6141bd 100644
 -                tool::CargoMiri,
 -                llvm::Lld,
 -                llvm::Enzyme,
+-                llvm::RustOffload,
 -                llvm::CrtBeginEnd,
 -                tool::RustdocGUITest,
                  tool::OptimizedDist,
                  tool::CoverageDump,
                  tool::LlvmBitcodeLinker,
-@@ -839,9 +828,6 @@ impl<'a> Builder<'a> {
+@@ -818,10 +806,6 @@ impl<'a> Builder<'a> {
                  check::CraneliftCodegenBackend,
                  check::GccCodegenBackend,
                  check::Clippy,
 -                check::Miri,
 -                check::CargoMiri,
+-                check::Priroda,
 -                check::MiroptTestTools,
                  check::Rustfmt,
                  check::RustAnalyzer,
                  check::TestFloatParse,
-@@ -887,7 +873,6 @@ impl<'a> Builder<'a> {
+@@ -868,7 +852,6 @@ impl<'a> Builder<'a> {
                  test::CrateRustdoc,
                  test::CrateRustdocJsonTypes,
                  test::CrateBootstrap,
@@ -141,16 +143,17 @@ index 66e14da..b6141bd 100644
                  test::Linkcheck,
                  test::TierCheck,
                  test::Cargotest,
-@@ -906,8 +891,6 @@ impl<'a> Builder<'a> {
+@@ -887,9 +870,6 @@ impl<'a> Builder<'a> {
                  test::EmbeddedBook,
                  test::EditionGuide,
                  test::Rustfmt,
 -                test::Miri,
 -                test::CargoMiri,
+-                test::Priroda,
                  test::Clippy,
                  test::CompiletestTest,
                  test::StdarchVerify,
-@@ -949,7 +932,6 @@ impl<'a> Builder<'a> {
+@@ -932,7 +912,6 @@ impl<'a> Builder<'a> {
                  doc::CargoBook,
                  doc::Clippy,
                  doc::ClippyBook,
@@ -158,7 +161,7 @@ index 66e14da..b6141bd 100644
                  doc::EmbeddedBook,
                  doc::EditionGuide,
                  doc::StyleGuide,
-@@ -976,7 +958,6 @@ impl<'a> Builder<'a> {
+@@ -959,7 +938,6 @@ impl<'a> Builder<'a> {
                  dist::RustAnalyzer,
                  dist::Rustfmt,
                  dist::Clippy,
@@ -166,7 +169,7 @@ index 66e14da..b6141bd 100644
                  dist::LlvmTools,
                  dist::LlvmBitcodeLinker,
                  dist::RustDev,
-@@ -1007,7 +988,6 @@ impl<'a> Builder<'a> {
+@@ -991,7 +969,6 @@ impl<'a> Builder<'a> {
                  install::RustAnalyzer,
                  install::Rustfmt,
                  install::Clippy,
@@ -174,7 +177,7 @@ index 66e14da..b6141bd 100644
                  install::LlvmTools,
                  install::Src,
                  install::RustcCodegenCranelift,
-@@ -1017,7 +997,6 @@ impl<'a> Builder<'a> {
+@@ -1001,7 +978,6 @@ impl<'a> Builder<'a> {
                  run::BuildManifest,
                  run::BumpStage0,
                  run::ReplaceVersionPlaceholder,
@@ -183,10 +186,10 @@ index 66e14da..b6141bd 100644
                  run::GenerateCopyright,
                  run::GenerateWindowsSys,
 diff --git a/src/build_helper/src/util.rs b/src/build_helper/src/util.rs
-index 1bdbb75..861cd9c 100644
+index 6866d4f..10aee44 100644
 --- a/src/build_helper/src/util.rs
 +++ b/src/build_helper/src/util.rs
-@@ -61,6 +61,8 @@ pub fn try_run(cmd: &mut Command, print_cmd_on_fail: bool) -> Result<(), ()> {
+@@ -4,6 +4,8 @@ use std::path::Path;
  
  /// Returns the submodule paths from the `.gitmodules` file in the given directory.
  pub fn parse_gitmodules(target_dir: &Path) -> Vec<String> {
@@ -196,10 +199,10 @@ index 1bdbb75..861cd9c 100644
      assert!(gitmodules.exists(), "'{}' file is missing.", gitmodules.display());
  
 diff --git a/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs b/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
-index 4ea4473..c7808bc 100644
+index 1e7c825..ec48ea0 100644
 --- a/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
 +++ b/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
-@@ -4219,7 +4219,8 @@ mod tests {
+@@ -4277,7 +4277,8 @@ mod tests {
  
      use super::*;
  

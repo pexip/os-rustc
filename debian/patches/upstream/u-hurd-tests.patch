@@ -11,17 +11,16 @@ Forwarded: no
 
 Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
 ---
- src/tools/compiletest/src/directives/directive_names.rs | 6 ++++--
+ src/tools/compiletest/src/directives/directive_names.rs | 1 +
  src/tools/compiletest/src/directives/tests.rs           | 1 +
- tests/crashes/108499.rs                                 | 1 +
  tests/run-make/long-linker-command-lines/foo.rs         | 7 +++++++
  tests/ui/associated-consts/issue-93775.rs               | 1 +
  tests/ui/expr/if/expr-stack-overflow.rs                 | 1 +
  tests/ui/threads-sendsync/mpsc_stress.rs                | 1 +
- 7 files changed, 16 insertions(+), 2 deletions(-)
+ 6 files changed, 12 insertions(+)
 
 diff --git a/src/tools/compiletest/src/directives/directive_names.rs b/src/tools/compiletest/src/directives/directive_names.rs
-index 7c4469a..52aacca 100644
+index d305aaa..a97cc8f 100644
 --- a/src/tools/compiletest/src/directives/directive_names.rs
 +++ b/src/tools/compiletest/src/directives/directive_names.rs
 @@ -81,6 +81,7 @@ pub(crate) const KNOWN_DIRECTIVE_NAMES: &[&str] = &[
@@ -32,20 +31,11 @@ index 7c4469a..52aacca 100644
      "ignore-i586",
      "ignore-i686-pc-windows-gnu",
      "ignore-i686-pc-windows-msvc",
-@@ -326,5 +327,6 @@ pub(crate) const KNOWN_HTMLDOCCK_DIRECTIVE_NAMES: &[&str] = &[
-     "!snapshot",
- ];
- 
--pub(crate) const KNOWN_JSONDOCCK_DIRECTIVE_NAMES: &[&str] =
--    &["count", "!count", "has", "!has", "is", "!is", "ismany", "!ismany", "set", "!set"];
-+pub(crate) const KNOWN_JSONDOCCK_DIRECTIVE_NAMES: &[&str] = &[
-+    "count", "!count", "has", "!has", "is", "!is", "ismany", "!ismany", "set", "!set",
-+];
 diff --git a/src/tools/compiletest/src/directives/tests.rs b/src/tools/compiletest/src/directives/tests.rs
-index 65d7b53..cf3805d 100644
+index 992ace2..cb3c91f 100644
 --- a/src/tools/compiletest/src/directives/tests.rs
 +++ b/src/tools/compiletest/src/directives/tests.rs
-@@ -364,6 +364,7 @@ fn ignore_target() {
+@@ -374,6 +374,7 @@ fn ignore_target() {
      assert!(check_ignore(&config, "//@ ignore-x86_64-unknown-linux-gnu"));
      assert!(check_ignore(&config, "//@ ignore-x86_64"));
      assert!(check_ignore(&config, "//@ ignore-linux"));
@@ -53,16 +43,6 @@ index 65d7b53..cf3805d 100644
      assert!(check_ignore(&config, "//@ ignore-unix"));
      assert!(check_ignore(&config, "//@ ignore-gnu"));
      assert!(check_ignore(&config, "//@ ignore-64bit"));
-diff --git a/tests/crashes/108499.rs b/tests/crashes/108499.rs
-index 4a0638c..658d631 100644
---- a/tests/crashes/108499.rs
-+++ b/tests/crashes/108499.rs
-@@ -1,4 +1,5 @@
- //@ known-bug: #108499
-+//@ ignore-hurd
- 
- // at lower recursion limits the recursion limit is reached before the bug happens
- #![recursion_limit = "2000"]
 diff --git a/tests/run-make/long-linker-command-lines/foo.rs b/tests/run-make/long-linker-command-lines/foo.rs
 index 5b30c06..9ef0d5a 100644
 --- a/tests/run-make/long-linker-command-lines/foo.rs
@@ -94,13 +74,13 @@ index a9b8d10..ac41a60 100644
  
  #![recursion_limit = "1001"]
 diff --git a/tests/ui/expr/if/expr-stack-overflow.rs b/tests/ui/expr/if/expr-stack-overflow.rs
-index 6fa0934..57b7202 100644
+index 8d6e928..91df225 100644
 --- a/tests/ui/expr/if/expr-stack-overflow.rs
 +++ b/tests/ui/expr/if/expr-stack-overflow.rs
 @@ -1,6 +1,7 @@
  //! regression test for <https://github.com/rust-lang/rust/issues/74564>
  //@ build-pass
- // ignore-tidy-filelength
+ // ignore-tidy-file-filelength
 +//@ ignore-hurd
  #![crate_type = "rlib"]
  

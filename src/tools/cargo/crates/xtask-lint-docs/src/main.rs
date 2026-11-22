@@ -40,7 +40,16 @@ fn main() -> anyhow::Result<()> {
     writeln!(buf, "# Lints\n")?;
     writeln!(
         buf,
-        "Note: [Cargo's linting system is unstable](unstable.md#lintscargo) and can only be used on nightly toolchains"
+        "> [!NOTE]
+> This chapter is about lints emitted by `cargo` itself.
+>
+> See [the lints section in the Manifest Format
+> chapter](manifest.md#the-lints-section) to configure lint levels for tools
+> such as `rustc` or `clippy`.
+
+> [!WARNING]
+> [Cargo's linting system is unstable](unstable.md#lintscargo) and can only be used on nightly
+> toolchains."
     )?;
     writeln!(buf)?;
 
@@ -60,6 +69,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     buf.push_str(&lint_docs);
+
+    writeln!(buf)?;
+    writeln!(buf, "[`package.rust-version`]: rust-version.md")?;
 
     if check {
         let old = std::fs::read_to_string(lint_docs_path())?;
@@ -125,7 +137,7 @@ fn add_lint(lint: &Lint, buf: &mut String) -> std::fmt::Result {
     writeln!(buf, "- Group: `{}`", lint.primary_group.name)?;
     writeln!(buf, "- Level: `{}`", lint.primary_group.default_level)?;
     if let Some(msrv) = &lint.msrv {
-        writeln!(buf, "- MSRV: `{msrv}`")?;
+        writeln!(buf, "- Minimal [`package.rust-version`]: `{msrv}`")?;
     }
     writeln!(buf)?;
     writeln!(buf, "{}\n", lint.docs.as_ref().unwrap())
@@ -156,7 +168,7 @@ fn lint_docs_path() -> PathBuf {
     let pkg_root = env!("CARGO_MANIFEST_DIR");
     let ws_root = PathBuf::from(format!("{pkg_root}/../.."));
     let path = {
-        let path = ws_root.join("src/doc/src/reference/lints.md");
+        let path = ws_root.join("doc/book/src/reference/lints.md");
         path.canonicalize().unwrap_or(path)
     };
     path

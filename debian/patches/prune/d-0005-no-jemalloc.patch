@@ -12,7 +12,7 @@ Forwarded: not-needed
  3 files changed, 12 deletions(-)
 
 diff --git a/compiler/rustc/Cargo.toml b/compiler/rustc/Cargo.toml
-index 8cef9e0..8e1e936c 100644
+index 19a9a79..8558374 100644
 --- a/compiler/rustc/Cargo.toml
 +++ b/compiler/rustc/Cargo.toml
 @@ -27,15 +27,9 @@ getrandom = "=0.3.3"
@@ -27,10 +27,10 @@ index 8cef9e0..8e1e936c 100644
  [features]
  # tidy-alphabetical-start
  check_only = ['rustc_driver_impl/check_only']
--jemalloc = ['dep:tikv-jemalloc-sys']
+-jemalloc = ['dep:tikv-jemalloc-sys', 'rustc_driver_impl/jemalloc']
  llvm = ['rustc_driver_impl/llvm']
- llvm_enzyme = ['rustc_driver_impl/llvm_enzyme']
  llvm_offload = ['rustc_driver_impl/llvm_offload']
+ max_level_info = ['rustc_driver_impl/max_level_info']
 diff --git a/src/tools/rust-analyzer/crates/profile/Cargo.toml b/src/tools/rust-analyzer/crates/profile/Cargo.toml
 index 2cffb26..ce3bfcc 100644
 --- a/src/tools/rust-analyzer/crates/profile/Cargo.toml
@@ -52,7 +52,7 @@ index 2cffb26..ce3bfcc 100644
  # Uncomment to enable for the whole crate graph
  # default = [ "cpu_profiler" ]
 diff --git a/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml b/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
-index 27d9576..8a8cd59f 100644
+index 5ec0a89..8f37b94 100644
 --- a/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
 +++ b/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
 @@ -83,9 +83,6 @@ windows-sys = { version = "0.61", features = [

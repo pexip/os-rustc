@@ -8,10 +8,10 @@ Subject: c-disable-fs-specific-test
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/src/tools/cargo/tests/testsuite/metadata.rs b/src/tools/cargo/tests/testsuite/metadata.rs
-index d42455f..bf261fb 100644
+index b3d18a0..5eb8b11 100644
 --- a/src/tools/cargo/tests/testsuite/metadata.rs
 +++ b/src/tools/cargo/tests/testsuite/metadata.rs
-@@ -4360,7 +4360,7 @@ fn build_dir() {
+@@ -4290,7 +4290,7 @@ fn build_dir() {
  // Creating non-utf8 path is an OS-specific pain, so let's run this only on
  // linux, where arbitrary bytes work.
  #[cfg(target_os = "linux")]

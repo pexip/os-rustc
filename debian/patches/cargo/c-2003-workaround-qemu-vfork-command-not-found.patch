@@ -8,10 +8,10 @@ Subject: c-2003-workaround-qemu-vfork-command-not-found
  1 file changed, 8 insertions(+)
 
 diff --git a/src/tools/cargo/crates/cargo-test-macro/src/lib.rs b/src/tools/cargo/crates/cargo-test-macro/src/lib.rs
-index 827d3f2..ecc5a87 100644
+index ce919af..47a6308 100644
 --- a/src/tools/cargo/crates/cargo-test-macro/src/lib.rs
 +++ b/src/tools/cargo/crates/cargo-test-macro/src/lib.rs
-@@ -385,6 +385,14 @@ fn check_command(command_path: &Path, args: &[&str]) -> bool {
+@@ -382,6 +382,14 @@ fn check_command(command_path: &Path, args: &[&str]) -> bool {
          }
      };
      if !output.status.success() {

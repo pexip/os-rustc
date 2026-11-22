@@ -1,3 +1,18 @@
+rustc (1.99.1+dfsg1-1) unstable; urgency=medium
+
+  [ Brent Kerby ]
+  * rustc: fix Debian-specific SONAME handling for targets where the linker is
+    invoked directly, instead of via gcc (Closes: #1154487)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 22 Nov 2026 20:05:50 +0100
+
+rustc (1.99.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * update bootstrap.toml to 160100
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Wed, 11 Nov 2026 20:00:22 +0100
+
 rustc (1.98.1+dfsg1-1) unstable; urgency=medium
 
   [ Samuel Thibault ]

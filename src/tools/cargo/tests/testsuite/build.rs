@@ -11,9 +11,9 @@ use crate::utils::cargo_exe;
 use crate::utils::cargo_process;
 use crate::utils::tools;
 use cargo::GlobalContext;
-use cargo::core::Workspace;
-use cargo::core::compiler::UserIntent;
+use cargo::compiler::UserIntent;
 use cargo::ops::CompileOptions;
+use cargo::workspace::Workspace;
 use cargo_test_support::compare::assert_e2e;
 use cargo_test_support::paths::root;
 use cargo_test_support::registry::Package;
@@ -198,6 +198,26 @@ fn incremental_config() {
     p.cargo("build -v")
         .env("CARGO_INCREMENTAL", "1")
         .with_stderr_contains("[..]C incremental=[..]")
+        .run();
+}
+
+#[cargo_test]
+fn ci_implies_no_cargo_incremental() {
+    let p = project()
+        .file("Cargo.toml", &basic_bin_manifest("foo"))
+        .file("src/main.rs", &main_file(r#""i am foo""#, &[]))
+        .build();
+
+    p.cargo("build -v")
+        .env("CI", "1")
+        .env_remove("CARGO_INCREMENTAL")
+        .with_stderr_does_not_contain("[..]C incremental=[..]")
+        .run();
+
+    p.cargo("test -v")
+        .env("CI", "1")
+        .env_remove("CARGO_INCREMENTAL")
+        .with_stderr_does_not_contain("[..]C incremental=[..]")
         .run();
 }
 
@@ -873,19 +893,16 @@ fn cargo_compile_with_invalid_code_in_deps() {
         .file("Cargo.toml", &basic_manifest("baz", "0.1.0"))
         .file("src/lib.rs", "invalid rust code!")
         .build();
-    p.cargo("build")
+    p.cargo("build -j1")
         .with_status(101)
-        .with_stderr_data(
-            str![[r#"
-[COMPILING] bar v0.1.0 ([ROOT]/bar)
-[COMPILING] baz v0.1.0 ([ROOT]/baz)
-[ERROR] could not compile `bar` (lib) due to 1 previous error
-[ERROR] could not compile `baz` (lib) due to 1 previous error
+        .with_stderr_data(str![[r#"
 ...
-
-"#]]
-            .unordered(),
-        )
+[COMPILING] ba[..] v0.1.0 ([ROOT]/ba[..])
+[ERROR] [..]
+...
+[ERROR] could not compile `ba[..]` (lib) due to 1 previous error
+...
+"#]])
         .run();
 }
 
@@ -945,7 +962,7 @@ fn cargo_compile_with_warnings_in_a_dep_package() {
 
     p.cargo("build")
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] bar v0.5.0 ([ROOT]/foo/bar)
 [WARNING] [..]dead[..]
 ...
@@ -1291,6 +1308,7 @@ fn cargo_compile_with_dep_name_mismatch() {
 [ERROR] no matching package named `notquitebar` found
 location searched: [ROOT]/foo/bar
 required by package `foo v0.0.1 ([ROOT]/foo)`
+[HELP] package `bar` exists at `[ROOT]/foo/bar`
 
 "#]])
         .run();
@@ -2826,7 +2844,7 @@ fn bad_platform_specific_dependency() {
     p.cargo("build")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] foo v0.5.0 ([ROOT]/foo)
 error[E0463]: can't find crate for `bar`
 ...
@@ -3056,7 +3074,7 @@ fn transitive_dependencies_not_available() {
     p.cargo("build -v")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[LOCKING] 2 packages to latest compatible versions
+[LOCKING] 2 packages to highest compatible versions
 [COMPILING] bbbbb v0.0.1 ([ROOT]/foo/b)
 [RUNNING] `rustc [..]
 [COMPILING] aaaaa v0.0.1 ([ROOT]/foo/a)
@@ -3468,7 +3486,7 @@ fn invalid_spec() {
     p.cargo("build -p notAValidDep")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [ERROR] package ID specification `notAValidDep` did not match any packages
 
 "#]])
@@ -4336,7 +4354,7 @@ fn build_all_member_dependency_same_name() {
     p.cargo("build --workspace")
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [DOWNLOADING] crates ...
 [DOWNLOADED] a v0.1.0 (registry `dummy-registry`)
 [COMPILING] a v0.1.0
@@ -4624,7 +4642,7 @@ fn rustc_wrapper_relative() {
         .env("RUSTC_WRAPPER", &relative_path)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [DOWNLOADING] crates ...
 [DOWNLOADED] bar v1.0.0 (registry `dummy-registry`)
 [COMPILING] bar v1.0.0
@@ -5157,7 +5175,7 @@ fn building_a_dependent_crate_without_bin_should_fail() {
         .with_status(101)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [DOWNLOADING] crates ...
 [DOWNLOADED] testless v0.1.0 (registry `dummy-registry`)
 [ERROR] failed to download replaced source registry `crates-io`
@@ -5400,7 +5418,7 @@ fn no_linkable_target() {
         .build();
     p.cargo("build")
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [WARNING] the package `the_lib` provides no linkable target
   |
   = [NOTE] this might cause `foo` to fail compilation
@@ -5680,7 +5698,7 @@ fn signal_display() {
 
     foo.cargo("build")
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] pm v0.1.0 ([ROOT]/foo/pm)
 [COMPILING] foo v0.1.0 ([ROOT]/foo)
 [ERROR] could not compile `foo` (lib)
@@ -5738,7 +5756,7 @@ fn pipelining_works() {
     foo.cargo("build")
         .with_stdout_data(str![])
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] bar v0.5.0 ([ROOT]/foo/bar)
 [COMPILING] foo v0.1.0 ([ROOT]/foo)
 [FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
@@ -5869,7 +5887,7 @@ b
 
 "#]])
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] bar v0.1.0 ([ROOT]/foo/bar)
 [COMPILING] foo v0.1.0 ([ROOT]/foo)
 c
@@ -6404,8 +6422,8 @@ fn renamed_uplifted_artifact_remains_unmodified_after_rebuild() {
     assert!(not_the_same, "renamed uplifted artifact must be unmodified");
 }
 
-#[cargo_test(nightly, reason = "-Zno-embed-metadata is nightly only")]
-fn no_embed_metadata() {
+#[cargo_test(nightly, reason = "-Zembed-metadata is nightly only")]
+fn embed_metadata_no() {
     let p = project()
         .file(
             "Cargo.toml",
@@ -6432,8 +6450,8 @@ fn no_embed_metadata() {
         )
         .build();
 
-    p.cargo("build -Z no-embed-metadata")
-        .masquerade_as_nightly_cargo(&["-Z no-embed-metadata"])
+    p.cargo("build -Z embed-metadata=no")
+        .masquerade_as_nightly_cargo(&["-Z embed-metadata"])
         .arg("-v")
         .with_stderr_contains("[RUNNING] `[..]-Z embed-metadata=no[..]`")
         .with_stderr_contains(
@@ -6444,8 +6462,8 @@ fn no_embed_metadata() {
 
 // Make sure that cargo passes --extern=<dep>.rmeta even if <dep>
 // is compiled as a dylib.
-#[cargo_test(nightly, reason = "-Zno-embed-metadata is nightly only")]
-fn no_embed_metadata_dylib_dep() {
+#[cargo_test(nightly, reason = "-Zembed-metadata is nightly only")]
+fn embed_metadata_no_dylib_dep() {
     let p = project()
         .file(
             "Cargo.toml",
@@ -6482,8 +6500,8 @@ fn no_embed_metadata_dylib_dep() {
         )
         .build();
 
-    p.cargo("build -Z no-embed-metadata")
-        .masquerade_as_nightly_cargo(&["-Z no-embed-metadata"])
+    p.cargo("build -Z embed-metadata=no")
+        .masquerade_as_nightly_cargo(&["-Z embed-metadata"])
         .arg("-v")
         .with_stderr_contains("[RUNNING] `[..]-Z embed-metadata=no[..]`")
         .with_stderr_contains(
@@ -6492,9 +6510,9 @@ fn no_embed_metadata_dylib_dep() {
         .run();
 }
 
-#[cargo_test(nightly, reason = "-Zno-embed-metadata is nightly only")]
-fn no_embed_metadata_invalidate() {
-    // Invalidate all deps when -Zno-embed-metadata is toggled
+#[cargo_test(nightly, reason = "-Zembed-metadata is nightly only")]
+fn embed_metadata_no_invalidate() {
+    // Invalidate all deps when -Zembed-metadata is toggled
     let p = project()
         .file(
             "Cargo.toml",
@@ -6521,10 +6539,10 @@ fn no_embed_metadata_invalidate() {
         )
         .build();
 
-    p.cargo("build -Z no-embed-metadata")
-        .masquerade_as_nightly_cargo(&["-Z no-embed-metadata"])
+    p.cargo("build -Z embed-metadata=no")
+        .masquerade_as_nightly_cargo(&["-Z embed-metadata"])
         .with_stderr_data(str![[r#"
-[LOCKING] 1 package to latest compatible version
+[LOCKING] 1 package to highest compatible version
 [COMPILING] bar v0.5.0 ([ROOT]/foo/bar)
 [COMPILING] foo v0.5.0 ([ROOT]/foo)
 [FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
@@ -6532,7 +6550,7 @@ fn no_embed_metadata_invalidate() {
 "#]])
         .run();
     p.cargo("build")
-        .masquerade_as_nightly_cargo(&["-Z no-embed-metadata"])
+        .masquerade_as_nightly_cargo(&["-Z embed-metadata"])
         .with_stderr_data(str![[r#"
 [COMPILING] bar v0.5.0 ([ROOT]/foo/bar)
 [COMPILING] foo v0.5.0 ([ROOT]/foo)
@@ -6717,5 +6735,111 @@ baz (rlib) on search path: true
 qux (cdylib) on search path: true
 
 "#]])
+        .run();
+}
+
+#[cargo_test(
+    nightly,
+    reason = "Depends on https://github.com/rust-lang/rust/pull/155439/changes/61f3e086acc1c187bb262ab43cac71f44018c397"
+)]
+fn should_not_include_proc_macro_deps_paths_in_rustc_args() {
+    let p = project()
+        .file(
+            "Cargo.toml",
+            r#"
+                [package]
+                name = "foo"
+                version = "0.0.0"
+                edition = "2021"
+                authors = []
+                resolver = "2"
+
+                [dependencies]
+                my-proc-macro = { path = "my-proc-macro" }
+            "#,
+        )
+        .file("src/main.rs", "fn main() {}")
+        .file(
+            "my-dylib/Cargo.toml",
+            r#"
+                [package]
+                name = "my-dylib"
+                version = "0.1.0"
+                edition = "2021"
+                authors = []
+
+                [lib]
+                crate-type = ["dylib"]
+            "#,
+        )
+        .file(
+            "my-dylib/src/lib.rs",
+            r#"pub fn value_from_dylib() -> i32 { 100 }"#,
+        )
+        .file(
+            "my-rlib/Cargo.toml",
+            r#"
+                [package]
+                name = "my-rlib"
+                version = "0.1.0"
+                edition = "2021"
+                authors = []
+            "#,
+        )
+        .file(
+            "my-rlib/src/lib.rs",
+            r#"pub fn value_from_rlib() -> i32 { 200 }"#,
+        )
+        .file(
+            "my-proc-macro/Cargo.toml",
+            r#"
+                [package]
+                name = "my-proc-macro"
+                version = "0.1.0"
+                edition = "2021"
+                authors = []
+
+                [lib]
+                proc-macro = true
+
+                [dependencies]
+                my-dylib = { path = "../my-dylib" }
+                my-rlib = { path = "../my-rlib" }
+            "#,
+        )
+        .file(
+            "my-proc-macro/src/lib.rs",
+            r#"
+                use proc_macro::TokenStream;
+                use my_dylib::value_from_dylib;
+                use my_rlib::value_from_rlib;
+
+                #[proc_macro]
+                pub fn make_bar(_item: TokenStream) -> TokenStream {
+                    let val = value_from_dylib() + value_from_rlib();
+                    format!("fn bar() -> u32 {{ {val} }}").parse().unwrap()
+                }
+        "#,
+        )
+        .build();
+
+    p.cargo("-Zbuild-dir-new-layout -v build")
+        .masquerade_as_nightly_cargo(&["new build-dir layout"])
+        .enable_mac_dsym()
+        // Verify that the proc-macro dependencies (my-rlib and my-dylib) are not added to the rustc
+        // invocation for the `foo` crate as `-L` args.
+        .with_stderr_data(str![[r#"
+[LOCKING] 3 packages to highest compatible versions
+[COMPILING] my-dylib v0.1.0 ([ROOT]/foo/my-dylib)
+[RUNNING] `rustc --crate-name my_dylib [..]`
+[COMPILING] my-rlib v0.1.0 ([ROOT]/foo/my-rlib)
+[RUNNING] `rustc --crate-name my_rlib [..]`
+[COMPILING] my-proc-macro v0.1.0 ([ROOT]/foo/my-proc-macro)
+[RUNNING] `rustc --crate-name my_proc_macro [..]`
+[COMPILING] foo v0.0.0 ([ROOT]/foo)
+[RUNNING] `rustc --crate-name foo [..] --out-dir [ROOT]/foo/target/debug/build/foo/[HASH]/out -L dependency=[ROOT]/foo/target/debug/build/my-proc-macro/[HASH]/out --extern my_proc_macro=[ROOT]/foo/target/debug/build/my-proc-macro/[HASH]/out/[..]`
+[FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
+
+"#]].unordered())
         .run();
 }

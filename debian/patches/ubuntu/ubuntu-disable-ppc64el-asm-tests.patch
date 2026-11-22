@@ -8,10 +8,10 @@ Forwarded: not-needed
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/compiler/rustc_lint/src/builtin.rs b/compiler/rustc_lint/src/builtin.rs
-index 383023a..2d12571 100644
+index 627fb96..0aafba9 100644
 --- a/compiler/rustc_lint/src/builtin.rs
 +++ b/compiler/rustc_lint/src/builtin.rs
-@@ -2728,7 +2728,10 @@ declare_lint! {
+@@ -2716,7 +2716,10 @@ declare_lint! {
      /// ### Example
      ///
      /// ```rust,compile_fail

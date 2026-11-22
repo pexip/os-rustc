@@ -2,9 +2,9 @@ pub mod client;
 pub mod comparison_summary;
 
 use crate::api::github::Commit;
-use crate::job_queue::should_use_job_queue;
-use crate::load::{MissingReason, SiteCtxt, TryCommit};
-use chrono::{DateTime, Utc};
+use crate::job_queue::build_queue;
+use crate::load::{SiteCtxt, TryCommit};
+use chrono::Utc;
 use serde::Deserialize;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -22,8 +22,7 @@ pub const COMMENT_MARK_TEMPORARY: &str = "<!-- rust-timer: temporary -->";
 /// Used for comment that contains unrolled commits for merged rolled-up PRs.
 pub const COMMENT_MARK_ROLLUP: &str = "<!-- rust-timer: rollup -->";
 
-pub use comparison_summary::post_finished;
-use database::Connection;
+use database::{BenchmarkJobStatus, BenchmarkRequestStatus, Connection};
 
 /// Enqueues try build artifacts and posts a message about them on the original rollup PR
 pub async fn unroll_rollup(
@@ -39,15 +38,8 @@ pub async fn unroll_rollup(
         format!("[{display}]({})", commit_link(s))
     };
 
-    // Sort rolled up commits by their PR number in ascending order, so that they have the
-    // same ordering as in the rollup PR description.
-    let mut unrolled_builds: Vec<UnrolledCommit> =
-        enqueue_unrolled_try_builds(&gh_client, rollup_merges, previous_master).await?;
-    // The number should really be an integer, but if not, we will just sort the "non-integer" PRs
-    // first.
-    unrolled_builds.sort_by_cached_key(|commit| commit.original_pr_number.parse::<u64>().ok());
-
-    let mapping = unrolled_builds
+    let mapping = enqueue_unrolled_try_builds(&gh_client, rollup_merges, previous_master)
+        .await?
         .into_iter()
         .fold(String::new(), |mut string, c| {
             use std::fmt::Write;
@@ -234,31 +226,14 @@ pub async fn rollup_pr_number(
         .then_some(issue.number))
 }
 
-async fn attach_shas_to_try_benchmark_request(
-    conn: &dyn database::pool::Connection,
-    pr_number: u32,
-    commit: &TryCommit,
-    commit_date: DateTime<Utc>,
-) {
-    if let Err(e) = conn
-        .attach_shas_to_try_benchmark_request(
-            pr_number,
-            &commit.sha,
-            &commit.parent_sha,
-            commit_date,
-        )
-        .await
-    {
-        log::error!("Failed to add shas to try commit: {e:?}");
-    }
-}
-
-pub async fn enqueue_shas(
+/// Enqueues the given SHAs and returns the SHAs that were actually enqueued.
+pub async fn enqueue_shas<'a>(
     ctxt: &SiteCtxt,
     gh_client: &client::Client,
     pr_number: u32,
-    commits: impl Iterator<Item = &str>,
-) -> Result<(), String> {
+    commits: impl Iterator<Item = &'a str>,
+) -> Result<Vec<&'a str>, String> {
+    let mut enqueued = vec![];
     let mut msg = String::new();
     for commit in commits {
         let mut commit_response = gh_client
@@ -271,7 +246,7 @@ pub async fn enqueue_shas(
                 commit_response.sha,
                 commit_response.parents.len()
             );
-            return Ok(());
+            continue;
         }
         let try_commit = TryCommit {
             sha: commit_response.sha,
@@ -279,31 +254,24 @@ pub async fn enqueue_shas(
         };
         let conn = ctxt.conn().await;
 
-        let queued = if should_use_job_queue(pr_number) {
-            attach_shas_to_try_benchmark_request(
-                &*conn,
-                pr_number,
-                &try_commit,
-                commit_response.commit.committer.date,
-            )
-            .await;
-            true
-        } else {
-            conn.pr_attach_commit(
+        let queued = conn.attach_shas_to_try_benchmark_request(
                 pr_number,
                 &try_commit.sha,
                 &try_commit.parent_sha,
-                Some(commit_response.commit.committer.date),
+                commit_response.commit.committer.date,
             )
             .await
-        };
+            .map_err(|error| format!("Cannot attach SHAs to try benchmark request on PR {pr_number} and SHA {}: {error:?}", try_commit.sha))?;
         if queued {
+            enqueued.push(commit);
             if !msg.is_empty() {
                 msg.push('\n');
             }
 
             let (preceding_artifacts, expected_duration) =
-                estimate_queue_info(ctxt, conn.as_ref(), &try_commit).await;
+                estimate_queue_info(conn.as_ref(), &try_commit)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
 
             let verb = if preceding_artifacts == 1 {
                 "is"
@@ -314,7 +282,7 @@ pub async fn enqueue_shas(
             let queue_msg = format!(
                 r#"There {verb} currently {preceding_artifacts} preceding artifact{suffix} in the [queue](https://perf.rust-lang.org/status.html).
 It will probably take at least ~{:.1} hours until the benchmark run finishes."#,
-                (expected_duration.as_secs_f64() / 3600.0)
+                expected_duration.as_secs_f64() / 3600.0
             );
 
             msg.push_str(&format!(
@@ -331,41 +299,50 @@ It will probably take at least ~{:.1} hours until the benchmark run finishes."#,
         gh_client.post_comment(pr_number, msg).await;
     }
 
-    Ok(())
+    Ok(enqueued)
 }
 
 /// Counts how many artifacts are in the queue before the specified commit, and what is the expected
 /// duration until the specified commit will be finished.
 async fn estimate_queue_info(
-    ctxt: &SiteCtxt,
     conn: &dyn Connection,
     commit: &TryCommit,
-) -> (u64, Duration) {
-    let queue = ctxt.missing_commits().await;
+) -> anyhow::Result<(u64, Duration)> {
+    let queue = build_queue(conn).await?;
 
     // Queue without in-progress artifacts
-    let queue_waiting: Vec<_> = queue
-        .into_iter()
-        .filter_map(|(c, reason)| match reason {
-            MissingReason::InProgress(_) if c.sha != commit.sha => None,
-            _ => Some(c),
+    let queue_waiting = queue
+        .iter()
+        .filter(|req| match req.status() {
+            BenchmarkRequestStatus::WaitingForArtifacts
+            | BenchmarkRequestStatus::ArtifactsReady => true,
+            BenchmarkRequestStatus::Completed { .. } | BenchmarkRequestStatus::InProgress => false,
         })
-        .collect();
+        .collect::<Vec<_>>();
 
     // Measure expected duration of waiting artifacts
     // How many commits are waiting (i.e. not running) in the queue before the specified commit?
     let preceding_waiting = queue_waiting
         .iter()
-        .position(|c| c.sha == commit.sha())
+        .position(|c| c.tag() == Some(commit.sha()))
         .unwrap_or(queue_waiting.len().saturating_sub(1)) as u64;
 
     // Guess the expected full run duration of a waiting commit
     let last_duration = conn
-        .last_n_artifact_collections(1)
-        .await
+        .get_last_n_completed_benchmark_requests(1)
+        .await?
         .into_iter()
         .next()
-        .map(|collection| collection.duration)
+        .map(|collection| match collection.request.status() {
+            BenchmarkRequestStatus::WaitingForArtifacts
+            | BenchmarkRequestStatus::ArtifactsReady
+            | BenchmarkRequestStatus::InProgress => {
+                unreachable!(
+                    "Non-completed request returned from `get_last_n_completed_benchmark_requests`"
+                )
+            }
+            BenchmarkRequestStatus::Completed { duration, .. } => duration,
+        })
         .unwrap_or(Duration::ZERO);
 
     // Guess that the duration will take about an hour if we don't have data or it's
@@ -375,17 +352,46 @@ async fn estimate_queue_info(
     let mut expected_duration = last_duration * (preceding_waiting + 1) as u32;
     let mut preceding = preceding_waiting;
 
-    // Add in-progress artifact duration and count (if any)
-    if let Some(aid) = conn.in_progress_artifacts().await.pop() {
+    // Add in-progress artifact duration and count
+    let now = Utc::now();
+    let jobs = conn.get_jobs_of_in_progress_benchmark_requests().await?;
+    for req in queue
+        .into_iter()
+        .filter(|req| matches!(req.status(), BenchmarkRequestStatus::InProgress))
+    {
+        let Some(tag) = req.tag() else {
+            continue;
+        };
+        if tag == commit.sha {
+            continue;
+        }
+        let Some(jobs) = jobs.get(tag) else {
+            preceding += 1;
+            expected_duration += last_duration;
+            continue;
+        };
+        let duration_elapsed = jobs
+            .iter()
+            .map(|j| match j.status() {
+                BenchmarkJobStatus::Queued => Duration::ZERO,
+                BenchmarkJobStatus::InProgress { started_at, .. } => now
+                    .signed_duration_since(started_at)
+                    .to_std()
+                    .unwrap_or_default(),
+                BenchmarkJobStatus::Completed {
+                    completed_at,
+                    started_at,
+                    ..
+                } => completed_at
+                    .signed_duration_since(started_at)
+                    .to_std()
+                    .unwrap_or_default(),
+            })
+            .sum::<Duration>();
         preceding += 1;
-        expected_duration += conn
-            .in_progress_steps(&aid)
-            .await
-            .into_iter()
-            .map(|s| s.expected.saturating_sub(s.duration))
-            .sum();
+        expected_duration += last_duration.saturating_sub(duration_elapsed);
     }
-    (preceding, expected_duration)
+    Ok((preceding, expected_duration))
 }
 
 #[derive(Debug, Deserialize)]

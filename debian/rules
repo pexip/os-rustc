@@ -338,10 +338,6 @@ override_dh_auto_clean:
 	rm -f vendor/wit-bindgen-*/src/rt/wit_bindgen_*.o
 	rm -f vendor/wit-bindgen-*/src/rt/wit_bindgen_*.c
 	rm -f vendor/wit-bindgen-*/src/rt/libwit_bindgen_cabi.a
-	rm -f vendor/wit-bindgen-rt-*/src/wit_bindgen_*.rs
-	rm -f vendor/wit-bindgen-rt-*/src/wit_bindgen_*.o
-	rm -f vendor/wit-bindgen-rt-*/src/wit_bindgen_*.c
-	rm -f vendor/wit-bindgen-rt-*/src/libwit_bindgen_cabi.a
 	rm -f library/vendor/wit-bindgen-*/src/rt/wit_bindgen_*.rs
 	rm -f library/vendor/wit-bindgen-*/src/rt/wit_bindgen_*.o
 	rm -f library/vendor/wit-bindgen-*/src/rt/wit_bindgen_*.c
@@ -362,7 +358,6 @@ endif
 
 override_dh_auto_build-indep: debian/dh_auto_build.stamp
 ifeq (true,$(BUILD_WASM))
-	debian/scripts/build-wit-bindgen.sh 0.39.0 vendor/wit-bindgen-rt-0.39.0/src 1
 	debian/scripts/build-wit-bindgen.sh 0.57.1 vendor/wit-bindgen-0.57.1/src/rt
 	debian/scripts/build-wit-bindgen.sh 0.57.1 library/vendor/wit-bindgen-0.57.1/src/rt
 	$(RUSTBUILD) build $(RUSTBUILD_FLAGS) \
