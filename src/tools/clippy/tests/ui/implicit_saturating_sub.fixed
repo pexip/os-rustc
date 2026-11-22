@@ -228,3 +228,53 @@ fn regression_13524(a: usize, b: usize, c: bool) -> usize {
         123
     } else { b.saturating_sub(a) }
 }
+
+fn with_side_effect(a: u64) -> u64 {
+    println!("a = {a}");
+    a
+}
+
+fn arbitrary_expression() {
+    let (a, b) = (15u64, 20u64);
+
+    let _ = (a * 2).saturating_sub(b);
+    //~^ implicit_saturating_sub
+
+    let _ = a.saturating_sub(b * 2);
+    //~^ implicit_saturating_sub
+
+    let _ = a.saturating_sub(b * 2);
+    //~^ implicit_saturating_sub
+
+    let _ = if with_side_effect(a) > a {
+        with_side_effect(a) - a
+    } else {
+        0
+    };
+}
+
+fn issue16307() {
+    let x: u8 = 100;
+    let y = 100_u8.saturating_sub(x);
+    //~^ implicit_saturating_sub
+
+    println!("{y}");
+}
+
+fn wrongly_unmangled_macros() {
+    macro_rules! test_big {
+        ($val:expr) => {
+            ($val * 2 + 1)
+        };
+    }
+
+    macro_rules! test_little {
+        ($val:expr) => {
+            ($val * 2 + 0)
+        };
+    }
+
+    let a = 15u64;
+    let b = 20u64;
+    let _ = test_big!(a).saturating_sub(test_little!(b));
+}

@@ -18,7 +18,7 @@ Forwarded: not-needed
  .../src/rust-2021/default-cargo-resolver.md            | 10 +++++-----
  src/doc/index.md                                       |  2 +-
  src/doc/reference/src/conditional-compilation.md       |  2 +-
- src/doc/reference/src/introduction.md                  |  4 ++--
+ src/doc/reference/src/introduction.md                  |  8 ++++----
  src/doc/reference/src/linkage.md                       |  2 +-
  src/doc/reference/src/procedural-macros.md             |  2 +-
  src/doc/rustc/src/linker-plugin-lto.md                 |  2 +-
@@ -30,7 +30,7 @@ Forwarded: not-needed
  .../src/compiler-flags/control-flow-guard.md           |  2 +-
  src/doc/unstable-book/src/compiler-flags/sanitizer.md  |  2 +-
  src/tools/linkchecker/main.rs                          |  4 ++++
- 23 files changed, 47 insertions(+), 43 deletions(-)
+ 23 files changed, 49 insertions(+), 45 deletions(-)
 
 diff --git a/compiler/rustc_error_codes/src/error_codes/E0460.md b/compiler/rustc_error_codes/src/error_codes/E0460.md
 index 001678a..e8b77bf 100644
@@ -94,10 +94,10 @@ index 12876e2..09bd221 100644
   * Recompiling the crate with different metadata (different name/
     `crate_type`).
 diff --git a/src/doc/edition-guide/book.toml b/src/doc/edition-guide/book.toml
-index 998a817..9ca0dc7 100644
+index 98447aa..38d1a99 100644
 --- a/src/doc/edition-guide/book.toml
 +++ b/src/doc/edition-guide/book.toml
-@@ -55,15 +55,15 @@ search.use-boolean-and = true
+@@ -54,15 +54,15 @@ search.use-boolean-and = true
  "/rust-2018/the-compiler/incremental-compilation-for-faster-compiles.html" = "https://blog.rust-lang.org/2018/02/15/Rust-1.24.html#incremental-compilation"
  "/rust-2018/the-compiler/an-attribute-for-deprecation.html" = "../../../reference/attributes/diagnostics.html#the-deprecated-attribute"
  "/rust-2018/rustup-for-managing-rust-versions.html" = "https://rust-lang.github.io/rustup/"
@@ -121,7 +121,7 @@ index 998a817..9ca0dc7 100644
  "/rust-2018/cargo-and-crates-io/crates-io-disallows-wildcard-dependencies.html" = "https://blog.rust-lang.org/2016/01/21/Rust-1.6.html#cratesio-disallows-wildcards"
  "/rust-2018/documentation/index.html" = "../../../index.html"
  "/rust-2018/documentation/new-editions-of-the-book.html" = "../../../book/index.html"
-@@ -96,4 +96,4 @@ search.use-boolean-and = true
+@@ -95,4 +95,4 @@ search.use-boolean-and = true
  "/rust-next/future.html" = "../../std/future/trait.Future.html"
  "/rust-next/alloc.html" = "https://blog.rust-lang.org/2019/07/04/Rust-1.36.0.html#the-alloc-crate-is-stable"
  "/rust-next/maybe-uninit.html" = "https://blog.rust-lang.org/2019/07/04/Rust-1.36.0.html#maybeuninitt-instead-of-memuninitialized"
@@ -199,7 +199,7 @@ index 5f6653d..99332c3 100644
 -[`cargo tree`]: ../../cargo/commands/cargo-tree.html
 +[`cargo tree`]: ../../../../cargo/book/commands/cargo-tree.html
 diff --git a/src/doc/index.md b/src/doc/index.md
-index 8ad5b42..f93d3da 100644
+index 4189393..c21bb34 100644
 --- a/src/doc/index.md
 +++ b/src/doc/index.md
 @@ -128,7 +128,7 @@ historical editions.
@@ -212,37 +212,42 @@ index 8ad5b42..f93d3da 100644
  
  ### The Rustdoc Book
 diff --git a/src/doc/reference/src/conditional-compilation.md b/src/doc/reference/src/conditional-compilation.md
-index 5255bb8..46a477b 100644
+index c035161..a75d084 100644
 --- a/src/doc/reference/src/conditional-compilation.md
 +++ b/src/doc/reference/src/conditional-compilation.md
-@@ -483,6 +483,6 @@ println!("I'm running on a {} machine!", machine_kind);
+@@ -505,7 +505,7 @@ Each right-hand side must be a syntactically valid expansion for the position in
  [`target_feature` attribute]: attributes/codegen.md#the-target_feature-attribute
  [attribute]: attributes.md
  [attributes]: attributes.md
 -[cargo-feature]: ../cargo/reference/features.html
 +[cargo-feature]: ../../../cargo/book/reference/features.html
  [crate type]: linkage.md
+ [macros]: macros.md
  [static C runtime]: linkage.md#static-and-dynamic-c-runtimes
 diff --git a/src/doc/reference/src/introduction.md b/src/doc/reference/src/introduction.md
-index 4cd205b..25a7b49 100644
+index d5eb488..446576a 100644
 --- a/src/doc/reference/src/introduction.md
 +++ b/src/doc/reference/src/introduction.md
-@@ -137,8 +137,8 @@ We also want the reference to be as normative as possible, so if you see anythin
- [the Rust Reference repository]: https://github.com/rust-lang/reference/
- [Unstable Book]: https://doc.rust-lang.org/nightly/unstable-book/
- [_Expression_]: expressions.md
+@@ -130,10 +130,10 @@ And of course, if you see anything that is wrong or is non-normative but not spe
+ [book]: ../book/index.html
+ [github issues]: https://github.com/rust-lang/reference/issues
+ [standard library]: std
+-[the Rust Reference repository]: https://github.com/rust-lang/reference/
+-[Unstable Book]: https://doc.rust-lang.org/nightly/unstable-book/
 -[cargo book]: ../cargo/index.html
 -[cargo reference]: ../cargo/reference/index.html
++[the Rust Reference repository]: ../reference/index.html
++[Unstable Book]: ../unstable-book/index.html
 +[cargo book]: ../../../cargo/book/index.html
 +[cargo reference]: ../../../cargo/book/reference/index.html
+ [example rule]: example.rule.label
  [expressions chapter]: expressions.html
  [file an issue]: https://github.com/rust-lang/reference/issues
- [lifetime of temporaries]: expressions.html#temporaries
 diff --git a/src/doc/reference/src/linkage.md b/src/doc/reference/src/linkage.md
-index ff41a14..4d1b72e 100644
+index 113b189..c8e5d2c 100644
 --- a/src/doc/reference/src/linkage.md
 +++ b/src/doc/reference/src/linkage.md
-@@ -242,7 +242,7 @@ fn main() {
+@@ -240,7 +240,7 @@ fn main() {
  }
  ```
  
@@ -252,23 +257,23 @@ index ff41a14..4d1b72e 100644
  To use this feature locally, you typically will use the `RUSTFLAGS` environment
  variable to specify flags to the compiler through Cargo. For example to compile
 diff --git a/src/doc/reference/src/procedural-macros.md b/src/doc/reference/src/procedural-macros.md
-index 0ae6e26..e6b61be 100644
+index 00fd21c..cffd1ff 100644
 --- a/src/doc/reference/src/procedural-macros.md
 +++ b/src/doc/reference/src/procedural-macros.md
-@@ -381,7 +381,7 @@ Note that neither declarative nor procedural macros support doc comment tokens
- their equivalent `#[doc = r"str"]` attributes when passed to macros.
+@@ -371,7 +371,7 @@ r[macro.proc.token.doc-comment]
+ Note that neither declarative nor procedural macros support doc comment tokens (e.g. `/// Doc`), so they are always converted to token streams representing their equivalent `#[doc = r"str"]` attributes when passed to macros.
  
- [Attribute macros]: #attribute-macros
+ [Attribute macros]: #the-proc_macro_attribute-attribute
 -[Cargo's build scripts]: ../cargo/reference/build-scripts.html
 +[Cargo's build scripts]: ../../../cargo/book/reference/build-scripts.html
- [Derive macros]: #derive-macros
- [Function-like macros]: #function-like-procedural-macros
- [`Delimiter::None`]: proc_macro::Delimiter::None
+ [Derive macros]: macro.proc.derive
+ [Function-like macros]: #the-proc_macro-attribute
+ [`$crate`]: macro.decl.hygiene.crate
 diff --git a/src/doc/rustc/src/linker-plugin-lto.md b/src/doc/rustc/src/linker-plugin-lto.md
-index ab95aa2..8023f33 100644
+index 1e5822d..71e7eae 100644
 --- a/src/doc/rustc/src/linker-plugin-lto.md
 +++ b/src/doc/rustc/src/linker-plugin-lto.md
-@@ -112,7 +112,7 @@ targeting Windows-like targets
+@@ -162,7 +162,7 @@ targeting Windows-like targets
  This is fixed if you explicitly set the target, for example
  `cargo build --target x86_64-pc-windows-msvc`
  Without an explicit --target the flags will be passed to all compiler invocations (including build
@@ -278,10 +283,10 @@ index ab95aa2..8023f33 100644
  If you have dependencies using the `cc` crate, you will need to set these
  environment variables:
 diff --git a/src/doc/rustc/src/platform-support/fuchsia.md b/src/doc/rustc/src/platform-support/fuchsia.md
-index 489f46e..8f299a9 100644
+index e2befc5..c8285bc 100644
 --- a/src/doc/rustc/src/platform-support/fuchsia.md
 +++ b/src/doc/rustc/src/platform-support/fuchsia.md
-@@ -925,7 +925,7 @@ attach and load any relevant debug symbols.
+@@ -927,7 +927,7 @@ attach and load any relevant debug symbols.
  [Fuchsia]: https://fuchsia.dev/
  [source tree]: https://fuchsia.dev/fuchsia-src/get-started/learn/build
  [rustup]: https://rustup.rs/
@@ -291,7 +296,7 @@ index 489f46e..8f299a9 100644
  [overview of CML]: https://fuchsia.dev/fuchsia-src/concepts/components/v2/component_manifests
  [reference for the file format]: https://fuchsia.dev/reference/cml
 diff --git a/src/doc/rustc/src/targets/custom.md b/src/doc/rustc/src/targets/custom.md
-index 6c14941..7f548e9 100644
+index e1750e2..f41790a 100644
 --- a/src/doc/rustc/src/targets/custom.md
 +++ b/src/doc/rustc/src/targets/custom.md
 @@ -14,7 +14,7 @@ To see it for a different target, add the `--target` flag:
@@ -301,13 +306,13 @@ index 6c14941..7f548e9 100644
 -To use a custom target, see the (unstable) [`build-std` feature](../../cargo/reference/unstable.html#build-std) of `cargo`.
 +To use a custom target, see the (unstable) [`build-std` feature](../../../../cargo/book/reference/unstable.html#build-std) of `cargo`.
  
- ## Custom Target Lookup Path
+ <div class="warning">
  
 diff --git a/src/doc/rustc/src/tests/index.md b/src/doc/rustc/src/tests/index.md
-index 32baed9..2c36c1d 100644
+index 7a108a7..2b9c32d 100644
 --- a/src/doc/rustc/src/tests/index.md
 +++ b/src/doc/rustc/src/tests/index.md
-@@ -301,7 +301,7 @@ Experimental support for using custom test harnesses is available on the
+@@ -317,7 +317,7 @@ Experimental support for using custom test harnesses is available on the
  [`--test` option]: ../command-line-arguments.md#option-test
  [`-Z panic-abort-tests`]: https://github.com/rust-lang/rust/issues/67650
  [`available_parallelism`]: ../../std/thread/fn.available_parallelism.html
@@ -316,7 +321,7 @@ index 32baed9..2c36c1d 100644
  [`libtest`]: ../../test/index.html
  [`main` function]: ../../reference/crates-and-source-files.html#main-functions
  [`Result`]: ../../std/result/index.html
-@@ -311,7 +311,7 @@ Experimental support for using custom test harnesses is available on the
+@@ -327,7 +327,7 @@ Experimental support for using custom test harnesses is available on the
  [attribute-should_panic]: ../../reference/attributes/testing.html#the-should_panic-attribute
  [attribute-test]: ../../reference/attributes/testing.html#the-test-attribute
  [bench-docs]: ../../unstable-book/library-features/test.html
@@ -339,17 +344,17 @@ index 39a05cf..7e450ae 100644
  
  ```bash
 diff --git a/src/doc/unstable-book/src/compiler-flags/branch-protection.md b/src/doc/unstable-book/src/compiler-flags/branch-protection.md
-index f0cc44a..bf92669 100644
+index c15567d..bff9806 100644
 --- a/src/doc/unstable-book/src/compiler-flags/branch-protection.md
 +++ b/src/doc/unstable-book/src/compiler-flags/branch-protection.md
-@@ -20,4 +20,4 @@ For example, `-Z branch-protection=bti,pac-ret,leaf` is valid, but
+@@ -21,4 +21,4 @@ For example, `-Z branch-protection=bti,pac-ret,leaf` is valid, but
  
  Rust's standard library does not ship with BTI or pointer authentication enabled by default.
  In Cargo projects the standard library can be recompiled with pointer authentication using the nightly
 -[build-std](../../cargo/reference/unstable.html#build-std) feature.
 +[build-std](../../../../cargo/book/reference/unstable.html#build-std) feature.
 diff --git a/src/doc/unstable-book/src/compiler-flags/control-flow-guard.md b/src/doc/unstable-book/src/compiler-flags/control-flow-guard.md
-index dbb7414..73876b0 100644
+index e7414aa..ebd0dd4 100644
 --- a/src/doc/unstable-book/src/compiler-flags/control-flow-guard.md
 +++ b/src/doc/unstable-book/src/compiler-flags/control-flow-guard.md
 @@ -39,7 +39,7 @@ It is strongly recommended to also enable CFG checks for all linked libraries, i
@@ -362,10 +367,10 @@ index dbb7414..73876b0 100644
  For example:
  ```cmd
 diff --git a/src/doc/unstable-book/src/compiler-flags/sanitizer.md b/src/doc/unstable-book/src/compiler-flags/sanitizer.md
-index 4679acf..b6c3eb5 100644
+index 5bd518b..8f51961 100644
 --- a/src/doc/unstable-book/src/compiler-flags/sanitizer.md
 +++ b/src/doc/unstable-book/src/compiler-flags/sanitizer.md
-@@ -882,7 +882,7 @@ It is strongly recommended to combine sanitizers with recompiled and
+@@ -981,7 +981,7 @@ It is strongly recommended to combine sanitizers with recompiled and
  instrumented standard library, for example using [cargo `-Zbuild-std`
  functionality][build-std].
  
@@ -375,10 +380,10 @@ index 4679acf..b6c3eb5 100644
  # Working with other languages
  
 diff --git a/src/tools/linkchecker/main.rs b/src/tools/linkchecker/main.rs
-index d39ed99..4a64008 100644
+index 4414dd9..0428f04 100644
 --- a/src/tools/linkchecker/main.rs
 +++ b/src/tools/linkchecker/main.rs
-@@ -297,6 +297,10 @@ impl Checker {
+@@ -367,6 +367,10 @@ impl Checker {
                          return;
                      }
                  }

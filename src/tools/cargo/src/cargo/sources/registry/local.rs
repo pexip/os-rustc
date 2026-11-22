@@ -1,15 +1,15 @@
-//! Access to a regstiry on the local filesystem. See [`LocalRegistry`] for more.
+//! Access to a registry on the local filesystem. See [`LocalRegistry`] for more.
 
 use crate::core::PackageId;
 use crate::sources::registry::{LoadResponse, MaybeLock, RegistryConfig, RegistryData};
 use crate::util::errors::CargoResult;
 use crate::util::{Filesystem, GlobalContext};
-use cargo_util::{paths, Sha256};
+use cargo_util::{Sha256, paths};
+use std::cell::Cell;
 use std::fs::File;
 use std::io::SeekFrom;
 use std::io::{self, prelude::*};
 use std::path::Path;
-use std::task::Poll;
 
 /// A local registry is a registry that lives on the filesystem as a set of
 /// `.crate` files with an `index` directory in the [same format] as a remote
@@ -64,7 +64,7 @@ pub struct LocalRegistry<'gctx> {
     src_path: Filesystem,
     gctx: &'gctx GlobalContext,
     /// Whether this source has updated all package information it may contain.
-    updated: bool,
+    updated: Cell<bool>,
     /// Disables status messages.
     quiet: bool,
 }
@@ -80,60 +80,13 @@ impl<'gctx> LocalRegistry<'gctx> {
             index_path: Filesystem::new(root.join("index")),
             root: Filesystem::new(root.to_path_buf()),
             gctx,
-            updated: false,
+            updated: Cell::new(false),
             quiet: false,
         }
     }
-}
 
-impl<'gctx> RegistryData for LocalRegistry<'gctx> {
-    fn prepare(&self) -> CargoResult<()> {
-        Ok(())
-    }
-
-    fn index_path(&self) -> &Filesystem {
-        &self.index_path
-    }
-
-    fn assert_index_locked<'a>(&self, path: &'a Filesystem) -> &'a Path {
-        // Note that the `*_unlocked` variant is used here since we're not
-        // modifying the index and it's required to be externally synchronized.
-        path.as_path_unlocked()
-    }
-
-    fn load(
-        &mut self,
-        root: &Path,
-        path: &Path,
-        _index_version: Option<&str>,
-    ) -> Poll<CargoResult<LoadResponse>> {
-        if self.updated {
-            let raw_data = match paths::read_bytes(&root.join(path)) {
-                Err(e)
-                    if e.downcast_ref::<io::Error>()
-                        .map_or(false, |ioe| ioe.kind() == io::ErrorKind::NotFound) =>
-                {
-                    return Poll::Ready(Ok(LoadResponse::NotFound));
-                }
-                r => r,
-            }?;
-            Poll::Ready(Ok(LoadResponse::Data {
-                raw_data,
-                index_version: None,
-            }))
-        } else {
-            Poll::Pending
-        }
-    }
-
-    fn config(&mut self) -> Poll<CargoResult<Option<RegistryConfig>>> {
-        // Local registries don't have configuration for remote APIs or anything
-        // like that
-        Poll::Ready(Ok(None))
-    }
-
-    fn block_until_ready(&mut self) -> CargoResult<()> {
-        if self.updated {
+    fn update(&self) -> CargoResult<()> {
+        if self.updated.get() {
             return Ok(());
         }
         // Nothing to update, we just use what's on disk. Verify it actually
@@ -150,11 +103,62 @@ impl<'gctx> RegistryData for LocalRegistry<'gctx> {
                 index_path.display()
             );
         }
-        self.updated = true;
+        self.updated.set(true);
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl<'gctx> RegistryData for LocalRegistry<'gctx> {
+    fn prepare(&self) -> CargoResult<()> {
         Ok(())
     }
 
-    fn invalidate_cache(&mut self) {
+    fn index_path(&self) -> &Filesystem {
+        &self.index_path
+    }
+
+    fn cache_path(&self) -> &Filesystem {
+        &self.root
+    }
+
+    fn assert_index_locked<'a>(&self, path: &'a Filesystem) -> &'a Path {
+        // Note that the `*_unlocked` variant is used here since we're not
+        // modifying the index and it's required to be externally synchronized.
+        path.as_path_unlocked()
+    }
+
+    async fn load(
+        &self,
+        root: &Path,
+        path: &Path,
+        _index_version: Option<&str>,
+    ) -> CargoResult<LoadResponse> {
+        if !self.updated.get() {
+            self.update()?;
+        }
+        let raw_data = match paths::read_bytes(&root.join(path)) {
+            Err(e)
+                if e.downcast_ref::<io::Error>()
+                    .map_or(false, |ioe| ioe.kind() == io::ErrorKind::NotFound) =>
+            {
+                return Ok(LoadResponse::NotFound);
+            }
+            r => r,
+        }?;
+        Ok(LoadResponse::Data {
+            raw_data,
+            index_version: None,
+        })
+    }
+
+    async fn config(&self) -> CargoResult<Option<RegistryConfig>> {
+        // Local registries don't have configuration for remote APIs or anything
+        // like that
+        Ok(None)
+    }
+
+    fn invalidate_cache(&self) {
         // Local registry has no cache - just reads from disk.
     }
 
@@ -163,10 +167,11 @@ impl<'gctx> RegistryData for LocalRegistry<'gctx> {
     }
 
     fn is_updated(&self) -> bool {
-        self.updated
+        // There is nothing to update.
+        true
     }
 
-    fn download(&mut self, pkg: PackageId, checksum: &str) -> CargoResult<MaybeLock> {
+    async fn download(&self, pkg: PackageId, checksum: &str) -> CargoResult<MaybeLock> {
         // Note that the usage of `into_path_unlocked` here is because the local
         // crate files here never change in that we're not the one writing them,
         // so it's not our responsibility to synchronize access to them.
@@ -196,8 +201,8 @@ impl<'gctx> RegistryData for LocalRegistry<'gctx> {
         Ok(MaybeLock::Ready(crate_file))
     }
 
-    fn finish_download(
-        &mut self,
+    async fn finish_download(
+        &self,
         _pkg: PackageId,
         _checksum: &str,
         _data: &[u8],

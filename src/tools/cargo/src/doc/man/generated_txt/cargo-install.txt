@@ -64,8 +64,8 @@ DESCRIPTION
        If the source is crates.io or --git then by default the crate will be
        built in a temporary target directory. To avoid this, the target
        directory can be specified by setting the CARGO_TARGET_DIR environment
-       variable to a relative path. In particular, this can be useful for
-       caching build artifacts on continuous integration systems.
+       variable to a path. In particular, this can be useful for caching build
+       artifacts on continuous integration systems.
 
    Dealing with the Lockfile
        By default, the Cargo.lock file that is included with the package will
@@ -186,10 +186,24 @@ OPTIONS
 
    Compilation Options
        --target triple
-           Install for the given architecture. The default is the host
-           architecture. The general format of the triple is
-           <arch><sub>-<vendor>-<sys>-<abi>. Run rustc --print target-list for
-           a list of supported targets.
+           Install for the specified target architecture. The default is the
+           host architecture. The general format of the triple is
+           <arch><sub>-<vendor>-<sys>-<abi>.
+
+           Possible values:
+
+           o  Any supported target in rustc --print target-list.
+
+           o  "host-tuple", which will internally be substituted by the
+              host’s target. This can be particularly useful if you’re
+              cross-compiling some crates, and don’t want to specify your
+              host’s machine as a target (for instance, an xtask in a shared
+              project that may be worked on by many hosts).
+
+           o  A path to a custom target specification. See Custom Target Lookup
+              Path
+              <https://doc.rust-lang.org/rustc/targets/custom.html#custom-target-lookup-path>
+              for more information.
 
            This may also be specified with the build.target config value
            <https://doc.rust-lang.org/cargo/reference/config.html>.
@@ -220,24 +234,15 @@ OPTIONS
            <https://doc.rust-lang.org/cargo/reference/profiles.html> for more
            details on profiles.
 
-       --timings=fmts
+       --timings
            Output information how long each compilation takes, and track
-           concurrency information over time. Accepts an optional
-           comma-separated list of output formats; --timings without an
-           argument will default to --timings=html. Specifying an output format
-           (rather than the default) is unstable and requires
-           -Zunstable-options. Valid output formats:
+           concurrency information over time.
 
-           o  html (unstable, requires -Zunstable-options): Write a
-              human-readable file cargo-timing.html to the target/cargo-timings
-              directory with a report of the compilation. Also write a report
-              to the same directory with a timestamp in the filename if you
-              want to look at older runs. HTML output is suitable for human
-              consumption only, and does not provide machine-readable timing
-              data.
-
-           o  json (unstable, requires -Zunstable-options): Emit
-              machine-readable JSON information about timing information.
+           A file cargo-timing.html will be written to the target/cargo-timings
+           directory at the end of the build. An additional report with a
+           timestamp in its filename is also written if you want to look at a
+           previous run. These reports are suitable for human consumption only,
+           and do not provide machine-readable timing data.
 
    Manifest Options
        --ignore-rust-version

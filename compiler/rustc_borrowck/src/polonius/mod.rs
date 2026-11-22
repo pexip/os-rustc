@@ -40,28 +40,38 @@ mod liveness_constraints;
 
 use std::collections::BTreeMap;
 
+use rustc_data_structures::fx::FxHashSet;
 use rustc_index::bit_set::SparseBitMatrix;
-use rustc_middle::mir::{Body, Location};
+use rustc_middle::mir::{Body, Local};
 use rustc_middle::ty::RegionVid;
 use rustc_mir_dataflow::points::PointIndex;
 
-pub(crate) use self::constraints::*;
+pub(self) use self::constraints::*;
 pub(crate) use self::dump::dump_polonius_mir;
-use self::liveness_constraints::create_liveness_constraints;
-use crate::RegionInferenceContext;
-use crate::constraints::OutlivesConstraint;
+use crate::dataflow::BorrowIndex;
 use crate::region_infer::values::LivenessValues;
-use crate::type_check::Locations;
+use crate::{BorrowSet, RegionInferenceContext};
 
-/// This struct holds the data needed to create the Polonius localized constraints.
+pub(crate) type LiveLoans = SparseBitMatrix<PointIndex, BorrowIndex>;
+
+/// This struct holds the necessary
+///  - liveness data, created during MIR typeck, and which will be used to lazily compute the
+///    polonius localized constraints, during NLL region inference as well as MIR dumping,
+///  - data needed by the borrowck error computation and diagnostics.
+#[derive(Default)]
 pub(crate) struct PoloniusContext {
-    /// The set of regions that are live at a given point in the CFG, used to create localized
-    /// outlives constraints between regions that are live at connected points in the CFG.
-    live_regions: Option<SparseBitMatrix<PointIndex, RegionVid>>,
+    /// The graph from which we extract the localized outlives constraints.
+    graph: Option<LocalizedConstraintGraph>,
 
     /// The expected edge direction per live region: the kind of directed edge we'll create as
     /// liveness constraints depends on the variance of types with respect to each contained region.
     live_region_variances: BTreeMap<RegionVid, ConstraintDirection>,
+
+    /// The regions that outlive free regions are used to distinguish relevant live locals from
+    /// boring locals. A boring local is one whose type contains only such regions. Polonius
+    /// currently has more boring locals than NLLs so we record the latter to use in errors and
+    /// diagnostics, to focus on the locals we consider relevant and match NLL diagnostics.
+    pub(crate) boring_nll_locals: FxHashSet<Local>,
 }
 
 /// The direction a constraint can flow into. Used to create liveness constraints according to
@@ -79,76 +89,101 @@ enum ConstraintDirection {
 }
 
 impl PoloniusContext {
-    pub(crate) fn new() -> PoloniusContext {
-        Self { live_region_variances: BTreeMap::new(), live_regions: None }
-    }
-
-    /// Creates a constraint set for `-Zpolonius=next` by:
+    /// Computes live loans using the set of loans model for `-Zpolonius=next`.
+    ///
+    /// First, creates a constraint graph combining regions and CFG points, by:
     /// - converting NLL typeck constraints to be localized
     /// - encoding liveness constraints
-    pub(crate) fn create_localized_constraints<'tcx>(
-        &self,
-        regioncx: &RegionInferenceContext<'tcx>,
+    ///
+    /// Then, this graph is traversed, reachability is recorded as loan liveness, to be used by the
+    /// loan scope and active loans computations.
+    ///
+    /// The constraint data will be used to compute errors and diagnostics.
+    pub(crate) fn compute_loan_liveness<'tcx>(
+        &mut self,
+        regioncx: &mut RegionInferenceContext<'tcx>,
         body: &Body<'tcx>,
-    ) -> LocalizedOutlivesConstraintSet {
-        let mut localized_outlives_constraints = LocalizedOutlivesConstraintSet::default();
-        convert_typeck_constraints(
-            body,
-            regioncx.liveness_constraints(),
-            regioncx.outlives_constraints(),
-            &mut localized_outlives_constraints,
-        );
+        borrow_set: &BorrowSet<'tcx>,
+    ) {
+        let liveness = regioncx.liveness_constraints();
 
-        let live_regions = self.live_regions.as_ref().expect(
-            "live regions per-point data should have been created at the end of MIR typeck",
-        );
-        create_liveness_constraints(
-            body,
-            regioncx.liveness_constraints(),
-            live_regions,
-            &self.live_region_variances,
-            regioncx.universal_regions(),
-            &mut localized_outlives_constraints,
-        );
+        // We don't need to prepare the graph (index NLL constraints, etc.) if we have no loans to
+        // trace throughout localized constraints.
+        if borrow_set.len() > 0 {
+            // From the outlives constraints, liveness, and variances, we can compute reachability
+            // on the lazy localized constraint graph to trace the liveness of loans, for the next
+            // step in the chain (the NLL loan scope and active loans computations).
+            let graph = LocalizedConstraintGraph::new(liveness, regioncx.outlives_constraints());
 
-        // FIXME: here, we can trace loan reachability in the constraint graph and record this as loan
-        // liveness for the next step in the chain, the NLL loan scope and active loans computations.
+            let mut live_loans = LiveLoans::new(borrow_set.len());
+            let mut visitor = LoanLivenessVisitor { liveness, live_loans: &mut live_loans };
+            graph.traverse(
+                body,
+                liveness,
+                &self.live_region_variances,
+                regioncx.universal_regions(),
+                borrow_set,
+                &mut visitor,
+            );
+            regioncx.record_live_loans(live_loans);
 
-        localized_outlives_constraints
+            // The graph can be traversed again during MIR dumping, so we store it here.
+            self.graph = Some(graph);
+        }
     }
 }
 
-/// Propagate loans throughout the subset graph at a given point (with some subtleties around the
-/// location where effects start to be visible).
-fn convert_typeck_constraints<'tcx>(
-    body: &Body<'tcx>,
-    liveness: &LivenessValues,
-    outlives_constraints: impl Iterator<Item = OutlivesConstraint<'tcx>>,
-    localized_outlives_constraints: &mut LocalizedOutlivesConstraintSet,
-) {
-    for outlives_constraint in outlives_constraints {
-        match outlives_constraint.locations {
-            Locations::All(_) => {
-                // For now, turn logical constraints holding at all points into physical edges at
-                // every point in the graph.
-                // FIXME: encode this into *traversal* instead.
-                for (block, bb) in body.basic_blocks.iter_enumerated() {
-                    let statement_count = bb.statements.len();
-                    for statement_index in 0..=statement_count {
-                        let current_location = Location { block, statement_index };
-                        let current_point = liveness.point_from_location(current_location);
+/// Visitor to record loan liveness when traversing the localized constraint graph.
+struct LoanLivenessVisitor<'a> {
+    liveness: &'a LivenessValues,
+    live_loans: &'a mut LiveLoans,
+}
 
-                        localized_outlives_constraints.push(LocalizedOutlivesConstraint {
-                            source: outlives_constraint.sup,
-                            from: current_point,
-                            target: outlives_constraint.sub,
-                            to: current_point,
-                        });
-                    }
-                }
-            }
-
-            _ => {}
+impl LocalizedConstraintGraphVisitor for LoanLivenessVisitor<'_> {
+    fn on_node_traversed(&mut self, loan: BorrowIndex, node: LocalizedNode) {
+        // Record the loan as being live on entry to this point if it reaches a live region
+        // there.
+        //
+        // This is an approximation of liveness (which is the thing we want), in that we're
+        // using a single notion of reachability to represent what used to be _two_ different
+        // transitive closures. It didn't seem impactful when coming up with the single-graph
+        // and reachability through space (regions) + time (CFG) concepts, but in practice the
+        // combination of time-traveling with kills is more impactful than initially
+        // anticipated.
+        //
+        // Kills should prevent a loan from reaching its successor points in the CFG, but not
+        // while time-traveling: we're not actually at that CFG point, but looking for
+        // predecessor regions that contain the loan. One of the two TCs we had pushed the
+        // transitive subset edges to each point instead of having backward edges, and the
+        // problem didn't exist before. In the abstract, naive reachability is not enough to
+        // model this, we'd need a slightly different solution. For example, maybe with a
+        // two-step traversal:
+        // - at each point we first traverse the subgraph (and possibly time-travel) looking for
+        //   exit nodes while ignoring kills,
+        // - and then when we're back at the current point, we continue normally.
+        //
+        // Another (less annoying) subtlety is that kills and the loan use-map are
+        // flow-insensitive. Kills can actually appear in places before a loan is introduced, or
+        // at a location that is actually unreachable in the CFG from the introduction point,
+        // and these can also be encountered during time-traveling.
+        //
+        // The simplest change that made sense to "fix" the issues above is taking into account
+        // kills that are:
+        // - reachable from the introduction point
+        // - encountered during forward traversal. Note that this is not transitive like the
+        //   two-step traversal described above: only kills encountered on exit via a backward
+        //   edge are ignored.
+        //
+        // This version of the analysis, however, is enough in practice to pass the tests that
+        // we care about and NLLs reject, without regressions on crater, and is an actionable
+        // subset of the full analysis. It also naturally points to areas of improvement that we
+        // wish to explore later, namely handling kills appropriately during traversal, instead
+        // of continuing traversal to all the reachable nodes.
+        //
+        // FIXME: analyze potential unsoundness, possibly in concert with a borrowck
+        // implementation in a-mir-formality, fuzzing, or manually crafting counter-examples.
+        if self.liveness.is_live_at_point(node.region, node.point) {
+            self.live_loans.insert(node.point, loan);
         }
     }
 }

@@ -1,0 +1,29 @@
+From: =?utf-8?q?Fabian_Gr=C3=BCnbichler?= <git@fabian.gruenbichler.email>
+Date: Wed, 23 Jul 2025 21:36:46 +0200
+Subject: cargo: do not force liblzma-sys static linking
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Forwarded: not-needed
+
+Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
+---
+ src/bootstrap/src/core/build_steps/tool.rs | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/src/bootstrap/src/core/build_steps/tool.rs b/src/bootstrap/src/core/build_steps/tool.rs
+index ed5c258..4e41f9d 100644
+--- a/src/bootstrap/src/core/build_steps/tool.rs
++++ b/src/bootstrap/src/core/build_steps/tool.rs
+@@ -224,10 +224,6 @@ pub fn prepare_tool_cargo(
+     // avoid rebuilding when running tests.
+     cargo.env("SYSROOT", builder.sysroot(compiler));
+ 
+-    // if tools are using lzma we want to force the build script to build its
+-    // own copy
+-    cargo.env("LZMA_API_STATIC", "1");
+-
+     // See also the "JEMALLOC_SYS_WITH_LG_PAGE" setting in the compile build step.
+     if builder.config.jemalloc(target) && env::var_os("JEMALLOC_SYS_WITH_LG_PAGE").is_none() {
+         // Build jemalloc on AArch64 with support for page sizes up to 64K

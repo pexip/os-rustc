@@ -118,9 +118,9 @@ This is a classic use-after-free bug!
 Our first instinct might be to blame the `assign` impl, but there's really nothing wrong here.
 It shouldn't be surprising that we might want to assign a `T` into a `T`.
 
-The problem is that we cannot assume that `&mut &'static str` and `&mut &'b str` are compatible.
-This means that `&mut &'static str` **cannot** be a *subtype* of `&mut &'b str`,
-even if `'static` is a subtype of `'b`.
+The problem is that we cannot assume `&'static str` can still be downgraded into `&'world str` to satisfy `T`, once it's behind a `&mut` reference.
+This means that `&mut &'static str` **cannot** be a *subtype* of `&mut &'world str`,
+even if `'static` is a subtype of `'world`.
 
 Variance is the concept that Rust borrows to define relationships about subtypes through their generic parameters.
 
@@ -139,7 +139,7 @@ If we remember from the above examples,
 it was ok for us to treat `&'a T` as a subtype of `&'b T` if `'a <: 'b`,
 therefore we can say that `&'a T` is *covariant* over `'a`.
 
-Also, we saw that it was not ok for us to treat `&mut &'a U` as a subtype of `&mut &'b U`,
+Also, we saw that it was not ok for us to treat `&mut &'a T` as a subtype of `&mut &'b T`,
 therefore we can say that `&mut T` is *invariant* over `T`
 
 Here is a table of some other generic types and their variances:
@@ -276,7 +276,7 @@ provide a function with the following signature instead:
 fn get_static() -> &'static str;
 ```
 
-So when the function is called, all it's expecting is a `&str` which lives at least the lifetime of `'a`,
+So when the function is called, all its caller is expecting is a `&str` which lives at least the lifetime of `'a`,
 it doesn't matter if the value actually lives longer.
 
 However, the same logic does not apply to *arguments*. Consider trying to satisfy:

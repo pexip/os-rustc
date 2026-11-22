@@ -9,16 +9,16 @@ Forwarded: not-needed
 
 Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
 ---
- vendor/blake3-1.5.5/Cargo.toml |  2 +-
- vendor/blake3-1.5.5/build.rs   | 18 ++++++++++++------
- 2 files changed, 13 insertions(+), 7 deletions(-)
+ vendor/blake3-1.8.5/Cargo.toml |  2 +-
+ vendor/blake3-1.8.5/build.rs   | 12 +++++++-----
+ 2 files changed, 8 insertions(+), 6 deletions(-)
 
-diff --git a/vendor/blake3-1.5.5/Cargo.toml b/vendor/blake3-1.5.5/Cargo.toml
-index b30c1fd..2744571 100644
---- a/vendor/blake3-1.5.5/Cargo.toml
-+++ b/vendor/blake3-1.5.5/Cargo.toml
-@@ -110,7 +110,7 @@ version = "3.8.0"
- version = "1.1.12"
+diff --git a/vendor/blake3-1.8.5/Cargo.toml b/vendor/blake3-1.8.5/Cargo.toml
+index 4ef63e4..bcd67aa 100644
+--- a/vendor/blake3-1.8.5/Cargo.toml
++++ b/vendor/blake3-1.8.5/Cargo.toml
+@@ -38,7 +38,7 @@ features = [
+ ]
  
  [features]
 -default = ["std"]
@@ -26,24 +26,11 @@ index b30c1fd..2744571 100644
  digest = ["dep:digest"]
  mmap = [
      "std",
-diff --git a/vendor/blake3-1.5.5/build.rs b/vendor/blake3-1.5.5/build.rs
-index 57f72b7..952b864 100644
---- a/vendor/blake3-1.5.5/build.rs
-+++ b/vendor/blake3-1.5.5/build.rs
-@@ -275,7 +275,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
-     }
- 
-     if is_x86_64() || is_x86_32() {
--        let support = c_compiler_support();
-+        let support = if is_pure() {
-+            NoCompiler
-+        } else {
-+            c_compiler_support()
-+        };
-         if is_x86_32() || should_prefer_intrinsics() || is_pure() || support == NoCompiler {
-             build_sse2_sse41_avx2_rust_intrinsics();
-         } else {
-@@ -312,11 +316,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+diff --git a/vendor/blake3-1.8.5/build.rs b/vendor/blake3-1.8.5/build.rs
+index 9466739..d30f2be 100644
+--- a/vendor/blake3-1.8.5/build.rs
++++ b/vendor/blake3-1.8.5/build.rs
+@@ -383,11 +383,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      println!("cargo:rerun-if-env-changed=CFLAGS");
  
      // Ditto for source files, though these shouldn't change as often.
@@ -61,4 +48,4 @@ index 57f72b7..952b864 100644
 +        }
      }
  
-     Ok(())
+     // When compiling with clang-cl for windows, it adds .asm files to the root

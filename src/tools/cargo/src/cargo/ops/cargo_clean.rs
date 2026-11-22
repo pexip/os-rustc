@@ -2,21 +2,26 @@ use crate::core::compiler::{CompileKind, CompileMode, Layout, RustcTargetData};
 use crate::core::profiles::Profiles;
 use crate::core::{PackageIdSpec, PackageIdSpecQuery, TargetKind, Workspace};
 use crate::ops;
+use crate::util::HumanBytes;
 use crate::util::edit_distance;
 use crate::util::errors::CargoResult;
 use crate::util::interning::InternedString;
-use crate::util::{human_readable_bytes, GlobalContext, Progress, ProgressStyle};
+use crate::util::{GlobalContext, Progress, ProgressStyle};
 use anyhow::bail;
 use cargo_util::paths;
-use std::collections::{HashMap, HashSet};
-use std::fs;
+use cargo_util_terminal::report::Level;
+use indexmap::{IndexMap, IndexSet};
+
+use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::{fs, io};
 
 pub struct CleanOptions<'gctx> {
     pub gctx: &'gctx GlobalContext,
     /// A list of packages to clean. If empty, everything is cleaned.
-    pub spec: Vec<String>,
+    pub spec: IndexSet<String>,
     /// The target arch triple to clean, or None for the host arch
     pub targets: Vec<String>,
     /// Whether to clean the release directory
@@ -27,6 +32,8 @@ pub struct CleanOptions<'gctx> {
     pub doc: bool,
     /// If set, doesn't delete anything.
     pub dry_run: bool,
+    /// true if target-dir was was explicitly specified via --target-dir
+    pub explicit_target_dir_arg: bool,
 }
 
 pub struct CleanContext<'gctx> {
@@ -41,9 +48,44 @@ pub struct CleanContext<'gctx> {
 /// Cleans various caches.
 pub fn clean(ws: &Workspace<'_>, opts: &CleanOptions<'_>) -> CargoResult<()> {
     let mut target_dir = ws.target_dir();
+    let mut build_dir = ws.build_dir();
     let gctx = opts.gctx;
     let mut clean_ctx = CleanContext::new(gctx);
     clean_ctx.dry_run = opts.dry_run;
+
+    const CLEAN_ABORT_NOTE: &str =
+        "cleaning has been aborted to prevent accidental deletion of unrelated files";
+
+    // make sure target_dir is a directory if it exists so that we don't delete files
+    if let Ok(meta) = fs::symlink_metadata(target_dir.as_path_unlocked()) {
+        // do not error if target_dir is symlink; let cargo delete it
+        if !meta.is_symlink() && !meta.is_dir() {
+            let title = format!("cannot clean `{}`: not a directory", target_dir.display());
+            let report = [Level::ERROR
+                .primary_title(title)
+                .element(Level::NOTE.message(CLEAN_ABORT_NOTE))];
+            gctx.shell().print_report(&report, false)?;
+            return Err(crate::AlreadyPrintedError::new(anyhow::anyhow!("")).into());
+        }
+    }
+
+    // do some validation on target_dir if it was specified via --target-dir
+    if opts.explicit_target_dir_arg {
+        let target_dir_path = target_dir.as_path_unlocked();
+
+        // perform validation on target_dir only if it exists and check if the target directory has a valid CACHEDIR.TAG
+        if target_dir_path.exists()
+            && let Err(err) = validate_target_dir_tag(target_dir_path)
+        {
+            // if target_dir was passed explicitly via --target-dir, then hard error if validation fails
+            let title = format!("cannot clean `{}`: {err}", target_dir_path.display());
+            let report = [Level::ERROR
+                .primary_title(title)
+                .element(Level::NOTE.message(CLEAN_ABORT_NOTE))];
+            gctx.shell().print_report(&report, false)?;
+            return Err(crate::AlreadyPrintedError::new(anyhow::anyhow!("")).into());
+        }
+    }
 
     if opts.doc {
         if !opts.spec.is_empty() {
@@ -67,6 +109,7 @@ pub fn clean(ws: &Workspace<'_>, opts: &CleanOptions<'_>) -> CargoResult<()> {
             // that profile.
             let dir_name = profiles.get_dir_name();
             target_dir = target_dir.join(dir_name);
+            build_dir = build_dir.join(dir_name);
         }
 
         // If we have a spec, then we need to delete some packages, otherwise, just
@@ -75,7 +118,15 @@ pub fn clean(ws: &Workspace<'_>, opts: &CleanOptions<'_>) -> CargoResult<()> {
         // Note that we don't bother grabbing a lock here as we're just going to
         // blow it all away anyway.
         if opts.spec.is_empty() {
-            clean_ctx.remove_paths(&[target_dir.into_path_unlocked()])?;
+            let paths: &[PathBuf] = if build_dir != target_dir {
+                &[
+                    target_dir.into_path_unlocked(),
+                    build_dir.into_path_unlocked(),
+                ]
+            } else {
+                &[target_dir.into_path_unlocked()]
+            };
+            clean_ctx.remove_paths(paths)?;
         } else {
             clean_specs(
                 &mut clean_ctx,
@@ -92,12 +143,43 @@ pub fn clean(ws: &Workspace<'_>, opts: &CleanOptions<'_>) -> CargoResult<()> {
     Ok(())
 }
 
+fn validate_target_dir_tag(target_dir_path: &Path) -> CargoResult<()> {
+    const TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+    let tag_path = target_dir_path.join("CACHEDIR.TAG");
+
+    // per https://bford.info/cachedir the tag file must not be a symlink
+    if tag_path.is_symlink() {
+        bail!("expect `CACHEDIR.TAG` to be a regular file, got a symlink");
+    }
+
+    if !tag_path.is_file() {
+        bail!("missing or invalid `CACHEDIR.TAG` file");
+    }
+
+    let mut file = fs::File::open(&tag_path)
+        .map_err(|err| anyhow::anyhow!("failed to open `{}`: {}", tag_path.display(), err))?;
+
+    let mut buf = [0u8; TAG_SIGNATURE.len()];
+    match file.read_exact(&mut buf) {
+        Ok(()) if &buf[..] == TAG_SIGNATURE => {}
+        Err(e) if e.kind() != io::ErrorKind::UnexpectedEof => {
+            bail!("failed to read `{}`: {e}", tag_path.display());
+        }
+        _ => {
+            bail!("invalid signature in `CACHEDIR.TAG` file");
+        }
+    }
+
+    Ok(())
+}
+
 fn clean_specs(
     clean_ctx: &mut CleanContext<'_>,
     ws: &Workspace<'_>,
     profiles: &Profiles,
     targets: &[String],
-    spec: &[String],
+    spec: &IndexSet<String>,
     dry_run: bool,
 ) -> CargoResult<()> {
     // Clean specific packages.
@@ -105,21 +187,23 @@ fn clean_specs(
     let target_data = RustcTargetData::new(ws, &requested_kinds)?;
     let (pkg_set, resolve) = ops::resolve_ws(ws, dry_run)?;
     let prof_dir_name = profiles.get_dir_name();
-    let host_layout = Layout::new(ws, None, &prof_dir_name)?;
+    let host_layout = Layout::new(ws, None, &prof_dir_name, true, true)?;
     // Convert requested kinds to a Vec of layouts.
     let target_layouts: Vec<(CompileKind, Layout)> = requested_kinds
         .into_iter()
         .filter_map(|kind| match kind {
-            CompileKind::Target(target) => match Layout::new(ws, Some(target), &prof_dir_name) {
-                Ok(layout) => Some(Ok((kind, layout))),
-                Err(e) => Some(Err(e)),
-            },
+            CompileKind::Target(target) => {
+                match Layout::new(ws, Some(target), &prof_dir_name, true, true) {
+                    Ok(layout) => Some(Ok((kind, layout))),
+                    Err(e) => Some(Err(e)),
+                }
+            }
             CompileKind::Host => None,
         })
         .collect::<CargoResult<_>>()?;
     // A Vec of layouts. This is a little convoluted because there can only be
     // one host_layout.
-    let layouts = if targets.is_empty() {
+    let layouts = if target_layouts.is_empty() {
         vec![(CompileKind::Host, &host_layout)]
     } else {
         target_layouts
@@ -166,6 +250,7 @@ fn clean_specs(
                 &spec.name(),
                 resolve.iter(),
                 |id| id.name().as_str(),
+                "package",
             ));
             anyhow::bail!(
                 "package ID specification `{}` did not match any packages{}",
@@ -178,116 +263,217 @@ fn clean_specs(
     let packages = pkg_set.get_many(pkg_ids)?;
 
     clean_ctx.progress = Box::new(CleaningPackagesBar::new(clean_ctx.gctx, packages.len()));
+    let mut dirs_to_clean = DirectoriesToClean::default();
 
-    // Try to reduce the amount of times we iterate over the same target directory by storing away
-    // the directories we've iterated over (and cleaned for a given package).
-    let mut cleaned_packages: HashMap<_, HashSet<_>> = HashMap::default();
-    for pkg in packages {
-        let pkg_dir = format!("{}-*", pkg.name());
-        clean_ctx.progress.on_cleaning_package(&pkg.name())?;
+    if clean_ctx.gctx.cli_unstable().build_dir_new_layout {
+        for pkg in packages {
+            clean_ctx.progress.on_cleaning_package(&pkg.name())?;
 
-        // Clean fingerprints.
-        for (_, layout) in &layouts_with_host {
-            let dir = escape_glob_path(layout.fingerprint())?;
-            clean_ctx
-                .rm_rf_package_glob_containing_hash(&pkg.name(), &Path::new(&dir).join(&pkg_dir))?;
-        }
-
-        for target in pkg.targets() {
-            if target.is_custom_build() {
-                // Get both the build_script_build and the output directory.
-                for (_, layout) in &layouts_with_host {
-                    let dir = escape_glob_path(layout.build())?;
-                    clean_ctx.rm_rf_package_glob_containing_hash(
-                        &pkg.name(),
-                        &Path::new(&dir).join(&pkg_dir),
-                    )?;
-                }
-                continue;
+            // Remove intermediate artifacts
+            for (_compile_kind, layout) in &layouts_with_host {
+                let dir = layout.build_dir().build_unit(&pkg.name());
+                clean_ctx.rm_rf(&dir)?;
             }
-            let crate_name: Rc<str> = target.crate_name().into();
-            let path_dot: &str = &format!("{crate_name}.");
-            let path_dash: &str = &format!("{crate_name}-");
-            for &mode in &[
-                CompileMode::Build,
-                CompileMode::Test,
-                CompileMode::Check { test: false },
-            ] {
-                for (compile_kind, layout) in &layouts {
-                    let triple = target_data.short_name(compile_kind);
 
-                    let (file_types, _unsupported) = target_data
-                        .info(*compile_kind)
-                        .rustc_outputs(mode, target.kind(), triple)?;
-                    let (dir, uplift_dir) = match target.kind() {
-                        TargetKind::ExampleBin | TargetKind::ExampleLib(..) => {
-                            (layout.examples(), Some(layout.examples()))
-                        }
-                        // Tests/benchmarks are never uplifted.
-                        TargetKind::Test | TargetKind::Bench => (layout.deps(), None),
-                        _ => (layout.deps(), Some(layout.dest())),
-                    };
-                    let mut dir_glob_str = escape_glob_path(dir)?;
-                    let dir_glob = Path::new(&dir_glob_str);
-                    for file_type in file_types {
-                        // Some files include a hash in the filename, some don't.
-                        let hashed_name = file_type.output_filename(target, Some("*"));
-                        let unhashed_name = file_type.output_filename(target, None);
-
-                        clean_ctx.rm_rf_glob(&dir_glob.join(&hashed_name))?;
-                        clean_ctx.rm_rf(&dir.join(&unhashed_name))?;
-
-                        // Remove the uplifted copy.
+            // Remove the uplifted copy.
+            for target in pkg.targets() {
+                if target.is_custom_build() {
+                    continue;
+                }
+                let crate_name: Rc<str> = target.crate_name().into();
+                for &mode in &[
+                    CompileMode::Build,
+                    CompileMode::Test,
+                    CompileMode::Check { test: false },
+                ] {
+                    for (compile_kind, layout) in &layouts {
+                        let triple = target_data.short_name(compile_kind);
+                        let (file_types, _unsupported) = target_data
+                            .info(*compile_kind)
+                            .rustc_outputs(mode, target.kind(), triple, clean_ctx.gctx)?;
+                        let artifact_dir = layout
+                            .artifact_dir()
+                            .expect("artifact-dir was not locked during clean");
+                        let uplift_dir = match target.kind() {
+                            TargetKind::ExampleBin | TargetKind::ExampleLib(..) => {
+                                Some(artifact_dir.examples())
+                            }
+                            // Tests/benchmarks are never uplifted.
+                            TargetKind::Test | TargetKind::Bench => None,
+                            _ => Some(artifact_dir.dest()),
+                        };
                         if let Some(uplift_dir) = uplift_dir {
-                            let uplifted_path = uplift_dir.join(file_type.uplift_filename(target));
-                            clean_ctx.rm_rf(&uplifted_path)?;
-                            // Dep-info generated by Cargo itself.
-                            let dep_info = uplifted_path.with_extension("d");
-                            clean_ctx.rm_rf(&dep_info)?;
+                            for file_type in file_types {
+                                let uplifted_filename = file_type.uplift_filename(target);
+
+                                // Dep-info generated by Cargo itself.
+                                let dep_info = Path::new(&uplifted_filename)
+                                    .with_extension("d")
+                                    .to_string_lossy()
+                                    .into_owned();
+
+                                dirs_to_clean.mark_utf(uplift_dir, |filename| {
+                                    filename == uplifted_filename || filename == dep_info
+                                });
+                            }
                         }
-                    }
-                    let unhashed_dep_info = dir.join(format!("{}.d", crate_name));
-                    clean_ctx.rm_rf(&unhashed_dep_info)?;
+                        let path_dash = format!("{}-", crate_name);
 
-                    if !dir_glob_str.ends_with(std::path::MAIN_SEPARATOR) {
-                        dir_glob_str.push(std::path::MAIN_SEPARATOR);
+                        dirs_to_clean.mark_utf(layout.build_dir().incremental(), |filename| {
+                            filename.starts_with(&path_dash)
+                        });
                     }
-                    dir_glob_str.push('*');
-                    let dir_glob_str: Rc<str> = dir_glob_str.into();
-                    if cleaned_packages
-                        .entry(dir_glob_str.clone())
-                        .or_default()
-                        .insert(crate_name.clone())
-                    {
-                        let paths = [
-                            // Remove dep-info file generated by rustc. It is not tracked in
-                            // file_types. It does not have a prefix.
-                            (path_dash, ".d"),
-                            // Remove split-debuginfo files generated by rustc.
-                            (path_dot, ".o"),
-                            (path_dot, ".dwo"),
-                            (path_dot, ".dwp"),
-                        ];
-                        clean_ctx.rm_rf_prefix_list(&dir_glob_str, &paths)?;
-                    }
+                }
+            }
+        }
+    } else {
+        for pkg in packages {
+            clean_ctx.progress.on_cleaning_package(&pkg.name())?;
 
-                    // TODO: what to do about build_script_build?
-                    let dir = escape_glob_path(layout.incremental())?;
-                    let incremental = Path::new(&dir).join(format!("{}-*", crate_name));
-                    clean_ctx.rm_rf_glob(&incremental)?;
+            // Clean fingerprints.
+            for (_, layout) in &layouts_with_host {
+                dirs_to_clean.mark_utf(layout.build_dir().legacy_fingerprint(), |filename| {
+                    let Some((pkg_name, _)) = filename.rsplit_once('-') else {
+                        return false;
+                    };
+
+                    pkg_name == pkg.name().as_str()
+                });
+            }
+
+            for target in pkg.targets() {
+                if target.is_custom_build() {
+                    // Get both the build_script_build and the output directory.
+                    for (_, layout) in &layouts_with_host {
+                        dirs_to_clean.mark_utf(layout.build_dir().build(), |filename| {
+                            let Some((current_name, _)) = filename.rsplit_once('-') else {
+                                return false;
+                            };
+
+                            current_name == pkg.name().as_str()
+                        });
+                    }
+                    continue;
+                }
+                let crate_name: Rc<str> = target.crate_name().into();
+                let path_dot: &str = &format!("{crate_name}.");
+                let path_dash: &str = &format!("{crate_name}-");
+                for &mode in &[
+                    CompileMode::Build,
+                    CompileMode::Test,
+                    CompileMode::Check { test: false },
+                ] {
+                    for (compile_kind, layout) in &layouts {
+                        let triple = target_data.short_name(compile_kind);
+                        let (file_types, _unsupported) = target_data
+                            .info(*compile_kind)
+                            .rustc_outputs(mode, target.kind(), triple, clean_ctx.gctx)?;
+                        let artifact_dir = layout
+                            .artifact_dir()
+                            .expect("artifact-dir was not locked during clean");
+                        let (dir, uplift_dir) = match target.kind() {
+                            TargetKind::ExampleBin | TargetKind::ExampleLib(..) => {
+                                (layout.build_dir().examples(), Some(artifact_dir.examples()))
+                            }
+                            // Tests/benchmarks are never uplifted.
+                            TargetKind::Test | TargetKind::Bench => {
+                                (layout.build_dir().legacy_deps(), None)
+                            }
+                            _ => (layout.build_dir().legacy_deps(), Some(artifact_dir.dest())),
+                        };
+
+                        for file_type in file_types {
+                            // Some files include a hash in the filename, some don't.
+                            let (prefix, suffix) = file_type.output_prefix_suffix(target);
+                            let unhashed_name = file_type.output_filename(target, None);
+                            dirs_to_clean.mark_utf(&dir, |filename| {
+                                (filename.starts_with(&prefix) && filename.ends_with(&suffix))
+                                    || unhashed_name == filename
+                            });
+
+                            // Remove the uplifted copy.
+                            if let Some(uplift_dir) = uplift_dir {
+                                let uplifted_path =
+                                    uplift_dir.join(file_type.uplift_filename(target));
+                                clean_ctx.rm_rf(&uplifted_path)?;
+                                // Dep-info generated by Cargo itself.
+                                let dep_info = uplifted_path.with_extension("d");
+                                clean_ctx.rm_rf(&dep_info)?;
+                            }
+                        }
+                        let unhashed_dep_info = format!("{}.d", crate_name);
+                        dirs_to_clean.mark_utf(dir, |filename| filename == unhashed_dep_info);
+
+                        dirs_to_clean.mark_utf(dir, |filename| {
+                            if filename.starts_with(&path_dash) {
+                                // Remove dep-info file generated by rustc. It is not tracked in
+                                // file_types. It does not have a prefix.
+                                filename.ends_with(".d")
+                            } else if filename.starts_with(&path_dot) {
+                                // Remove split-debuginfo files generated by rustc.
+                                [".o", ".dwo", ".dwp"]
+                                    .iter()
+                                    .any(|suffix| filename.ends_with(suffix))
+                            } else {
+                                false
+                            }
+                        });
+
+                        // TODO: what to do about build_script_build?
+                        dirs_to_clean.mark_utf(layout.build_dir().incremental(), |filename| {
+                            filename.starts_with(path_dash)
+                        });
+                    }
                 }
             }
         }
     }
+    clean_ctx.rm_rf_all(dirs_to_clean)?;
 
     Ok(())
 }
 
-fn escape_glob_path(pattern: &Path) -> CargoResult<String> {
-    let pattern = pattern
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("expected utf-8 path"))?;
-    Ok(glob::Pattern::escape(pattern))
+#[derive(Default)]
+struct DirectoriesToClean {
+    dir_contents: IndexMap<PathBuf, IndexSet<OsString>>,
+    to_remove: IndexSet<PathBuf>,
+}
+
+impl DirectoriesToClean {
+    fn mark(&mut self, directory: &Path, mut should_remove_entry: impl FnMut(&OsString) -> bool) {
+        let entry = match self.dir_contents.entry(directory.to_owned()) {
+            indexmap::map::Entry::Occupied(occupied_entry) => occupied_entry.into_mut(),
+            indexmap::map::Entry::Vacant(vacant_entry) => {
+                let Ok(dir_entries) = std::fs::read_dir(directory.to_owned()) else {
+                    return;
+                };
+                vacant_entry.insert(
+                    dir_entries
+                        .into_iter()
+                        .flatten()
+                        .map(|entry| entry.file_name())
+                        .collect::<IndexSet<_>>(),
+                )
+            }
+        };
+
+        entry.retain(|path| {
+            let should_remove = should_remove_entry(path);
+            if should_remove {
+                self.to_remove.insert(directory.join(path));
+            }
+            !should_remove
+        });
+    }
+
+    fn mark_utf(&mut self, directory: &Path, mut should_remove_entry: impl FnMut(&str) -> bool) {
+        self.mark(directory, move |filename| {
+            let Some(as_utf) = filename.to_str() else {
+                return false;
+            };
+            should_remove_entry(as_utf)
+        });
+    }
 }
 
 impl<'gctx> CleanContext<'gctx> {
@@ -305,70 +491,9 @@ impl<'gctx> CleanContext<'gctx> {
         }
     }
 
-    /// Glob remove artifacts for the provided `package`
-    ///
-    /// Make sure the artifact is for `package` and not another crate that is prefixed by
-    /// `package` by getting the original name stripped of the trailing hash and possible
-    /// extension
-    fn rm_rf_package_glob_containing_hash(
-        &mut self,
-        package: &str,
-        pattern: &Path,
-    ) -> CargoResult<()> {
-        // TODO: Display utf8 warning to user?  Or switch to globset?
-        let pattern = pattern
-            .to_str()
-            .ok_or_else(|| anyhow::anyhow!("expected utf-8 path"))?;
-        for path in glob::glob(pattern)? {
-            let path = path?;
-
-            let pkg_name = path
-                .file_name()
-                .and_then(std::ffi::OsStr::to_str)
-                .and_then(|artifact| artifact.rsplit_once('-'))
-                .ok_or_else(|| anyhow::anyhow!("expected utf-8 path"))?
-                .0;
-
-            if pkg_name != package {
-                continue;
-            }
-
+    fn rm_rf_all(&mut self, dirs: DirectoriesToClean) -> CargoResult<()> {
+        for path in dirs.to_remove {
             self.rm_rf(&path)?;
-        }
-        Ok(())
-    }
-
-    fn rm_rf_glob(&mut self, pattern: &Path) -> CargoResult<()> {
-        // TODO: Display utf8 warning to user?  Or switch to globset?
-        let pattern = pattern
-            .to_str()
-            .ok_or_else(|| anyhow::anyhow!("expected utf-8 path"))?;
-        for path in glob::glob(pattern)? {
-            self.rm_rf(&path?)?;
-        }
-        Ok(())
-    }
-
-    /// Removes files matching a glob and any of the provided filename patterns (prefix/suffix pairs).
-    ///
-    /// This function iterates over files matching a glob (`pattern`) and removes those whose
-    /// filenames start and end with specific prefix/suffix pairs. It should be more efficient for
-    /// operations involving multiple prefix/suffix pairs, as it iterates over the directory
-    /// only once, unlike making multiple calls to [`Self::rm_rf_glob`].
-    fn rm_rf_prefix_list(
-        &mut self,
-        pattern: &str,
-        path_matchers: &[(&str, &str)],
-    ) -> CargoResult<()> {
-        for path in glob::glob(pattern)? {
-            let path = path?;
-            let filename = path.file_name().and_then(|name| name.to_str()).unwrap();
-            if path_matchers
-                .iter()
-                .any(|(prefix, suffix)| filename.starts_with(prefix) && filename.ends_with(suffix))
-            {
-                self.rm_rf(&path)?;
-            }
         }
         Ok(())
     }
@@ -446,13 +571,8 @@ impl<'gctx> CleanContext<'gctx> {
         let byte_count = if self.total_bytes_removed == 0 {
             String::new()
         } else {
-            // Don't show a fractional number of bytes.
-            if self.total_bytes_removed < 1024 {
-                format!(", {}B total", self.total_bytes_removed)
-            } else {
-                let (bytes, unit) = human_readable_bytes(self.total_bytes_removed);
-                format!(", {bytes:.1}{unit} total")
-            }
+            let bytes = HumanBytes(self.total_bytes_removed);
+            format!(", {bytes:.1} total")
         };
         // I think displaying the number of directories removed isn't
         // particularly interesting to the user. However, if there are 0

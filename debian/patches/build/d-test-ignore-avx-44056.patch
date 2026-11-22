@@ -7,17 +7,18 @@ Forwarded: not-needed
 
 ===================================================================
 ---
- tests/ui/issues/issue-44056.rs | 2 +-
+ tests/ui/lto/lto-avx-target-feature.rs | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/tests/ui/issues/issue-44056.rs b/tests/ui/issues/issue-44056.rs
-index 12e4f01..156dd9c 100644
---- a/tests/ui/issues/issue-44056.rs
-+++ b/tests/ui/issues/issue-44056.rs
-@@ -1,5 +1,5 @@
+diff --git a/tests/ui/lto/lto-avx-target-feature.rs b/tests/ui/lto/lto-avx-target-feature.rs
+index 37a8ce6..6c0cc9f 100644
+--- a/tests/ui/lto/lto-avx-target-feature.rs
++++ b/tests/ui/lto/lto-avx-target-feature.rs
+@@ -1,6 +1,6 @@
+ //! regression test for <https://github.com/rust-lang/rust/issues/44056>
  //@ build-pass (FIXME(55996): should be run on targets supporting avx)
 -//@ only-x86_64
 +//@ ignore-test
  //@ no-prefer-dynamic
  //@ compile-flags: -Ctarget-feature=+avx -Clto
- 
+ //@ ignore-backends: gcc

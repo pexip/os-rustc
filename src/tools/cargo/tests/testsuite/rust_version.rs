@@ -1,7 +1,8 @@
 //! Tests for targets with `rust-version`.
 
-use cargo_test_support::prelude::*;
-use cargo_test_support::{cargo_process, project, registry::Package, str};
+use crate::prelude::*;
+use crate::utils::cargo_process;
+use cargo_test_support::{project, registry::Package, str};
 
 #[cargo_test]
 fn rust_version_satisfied() {
@@ -52,7 +53,6 @@ fn rust_version_error() {
   |
 7 |             rust-version = "^1.43"
   |                            ^^^^^^^
-  |
 
 "#]])
         .run();
@@ -82,7 +82,7 @@ fn rust_version_older_than_edition() {
 [ERROR] failed to parse manifest at `[ROOT]/foo/Cargo.toml`
 
 Caused by:
-  rust-version 1.1 is older than first version (1.31.0) required by the specified edition (2018)
+  rust-version 1.1 is incompatible with the version (1.31.0) required by the specified edition (2018)
 
 "#]])
         .run();
@@ -164,11 +164,12 @@ fn lint_dep_incompatible_with_rust_version() {
         .run();
     p.cargo("check")
         .with_status(101)
-        .with_stderr_data(str![[r#"
+        .with_stderr_data(
+            str![[r#"
 [DOWNLOADING] crates ...
-[DOWNLOADED] too_new_parent v0.0.1 (registry `dummy-registry`)
-[DOWNLOADED] too_new_child v0.0.1 (registry `dummy-registry`)
 [DOWNLOADED] rustc_compatible v0.0.1 (registry `dummy-registry`)
+[DOWNLOADED] too_new_child v0.0.1 (registry `dummy-registry`)
+[DOWNLOADED] too_new_parent v0.0.1 (registry `dummy-registry`)
 [ERROR] rustc [..] is not supported by the following packages:
   too_new_child@0.0.1 requires rustc 1.2345.0
   too_new_parent@0.0.1 requires rustc 1.2345.0
@@ -177,7 +178,9 @@ Either upgrade rustc or select compatible dependency versions with
 where `<compatible-ver>` is the latest version supporting rustc [..]
 
 
-"#]])
+"#]]
+            .unordered(),
+        )
         .run();
     p.cargo("check --ignore-rust-version").run();
 }
@@ -518,7 +521,7 @@ higher v0.0.1 ([ROOT]/foo)
 #[cargo_test]
 fn resolve_edition2024() {
     Package::new("only-newer", "1.6.0")
-        .rust_version("1.90.0")
+        .rust_version("1.999.0")
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
     Package::new("newer-and-older", "1.5.0")
@@ -526,7 +529,7 @@ fn resolve_edition2024() {
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
     Package::new("newer-and-older", "1.6.0")
-        .rust_version("1.90.0")
+        .rust_version("1.999.0")
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
 
@@ -554,8 +557,8 @@ fn resolve_edition2024() {
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest Rust 1.85.0 compatible versions
-[ADDING] newer-and-older v1.5.0 (available: v1.6.0, requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.5.0 (available: v1.6.0, requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();
@@ -573,8 +576,8 @@ foo v0.0.1 ([ROOT]/foo)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest compatible versions
-[ADDING] newer-and-older v1.6.0 (requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.6.0 (requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();
@@ -593,8 +596,8 @@ foo v0.0.1 ([ROOT]/foo)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest compatible versions
-[ADDING] newer-and-older v1.6.0 (requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.6.0 (requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();
@@ -611,7 +614,7 @@ foo v0.0.1 ([ROOT]/foo)
 #[cargo_test]
 fn resolve_v3() {
     Package::new("only-newer", "1.6.0")
-        .rust_version("1.90.0")
+        .rust_version("1.999.0")
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
     Package::new("newer-and-older", "1.5.0")
@@ -619,7 +622,7 @@ fn resolve_v3() {
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
     Package::new("newer-and-older", "1.6.0")
-        .rust_version("1.90.0")
+        .rust_version("1.999.0")
         .file("src/lib.rs", "fn other_stuff() {}")
         .publish();
 
@@ -648,8 +651,8 @@ fn resolve_v3() {
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest Rust 1.85.0 compatible versions
-[ADDING] newer-and-older v1.5.0 (available: v1.6.0, requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.5.0 (available: v1.6.0, requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();
@@ -667,8 +670,8 @@ foo v0.0.1 ([ROOT]/foo)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest compatible versions
-[ADDING] newer-and-older v1.6.0 (requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.6.0 (requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();
@@ -687,8 +690,8 @@ foo v0.0.1 ([ROOT]/foo)
         .with_stderr_data(str![[r#"
 [UPDATING] `dummy-registry` index
 [LOCKING] 2 packages to latest compatible versions
-[ADDING] newer-and-older v1.6.0 (requires Rust 1.90.0)
-[ADDING] only-newer v1.6.0 (requires Rust 1.90.0)
+[ADDING] newer-and-older v1.6.0 (requires Rust 1.999.0)
+[ADDING] only-newer v1.6.0 (requires Rust 1.999.0)
 
 "#]])
         .run();

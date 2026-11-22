@@ -2,27 +2,29 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use self::canonical_url::CanonicalUrl;
-pub use self::context::{homedir, ConfigValue, GlobalContext};
+pub use self::context::{ConfigValue, GlobalContext, homedir};
 pub(crate) use self::counter::MetricsCounter;
 pub use self::dependency_queue::DependencyQueue;
 pub use self::diagnostic_server::RustfixDiagnosticServer;
 pub use self::edit_distance::{closest, closest_msg, edit_distance};
 pub use self::errors::CliError;
-pub use self::errors::{internal, CargoResult, CliResult};
+pub use self::errors::{CargoResult, CliResult, internal};
 pub use self::flock::{FileLock, Filesystem};
 pub use self::graph::Graph;
 pub use self::hasher::StableHasher;
 pub use self::hex::{hash_u64, short_hash, to_hex};
-pub use self::hostname::hostname;
 pub use self::into_url::IntoUrl;
 pub use self::into_url_with_base::IntoUrlWithBase;
 pub(crate) use self::io::LimitErrorReader;
 pub use self::lockserver::{LockServer, LockServerClient, LockServerStarted};
+pub use self::logger::BuildLogger;
+pub use self::once::OnceExt;
 pub use self::progress::{Progress, ProgressStyle};
 pub use self::queue::Queue;
 pub use self::rustc::Rustc;
 pub use self::semver_ext::{OptVersionReq, VersionExt};
-pub use self::vcs::{existing_vcs_repo, FossilRepo, GitRepo, HgRepo, PijulRepo};
+pub use self::unhashed::Unhashed;
+pub use self::vcs::{FossilRepo, GitRepo, HgRepo, PijulRepo, existing_vcs_repo};
 pub use self::workspace::{
     add_path_args, path_args, print_available_benches, print_available_binaries,
     print_available_examples, print_available_packages, print_available_tests,
@@ -40,21 +42,26 @@ mod dependency_queue;
 pub mod diagnostic_server;
 pub mod edit_distance;
 pub mod errors;
-mod flock;
+pub mod flock;
+pub mod frontmatter;
 pub mod graph;
 mod hasher;
 pub mod hex;
-mod hostname;
 pub mod important_paths;
 pub mod interning;
 pub mod into_url;
 mod into_url_with_base;
 mod io;
 pub mod job;
-pub mod lints;
+mod local_poll_adapter;
+pub use local_poll_adapter::LocalPollAdapter;
 mod lockserver;
+pub mod log_message;
+pub mod logger;
 pub mod machine_message;
 pub mod network;
+mod once;
+pub mod open;
 mod progress;
 mod queue;
 pub mod restricted_names;
@@ -62,16 +69,18 @@ pub mod rustc;
 mod semver_eval_ext;
 mod semver_ext;
 pub mod sqlite;
-pub mod style;
 pub mod toml;
 pub mod toml_mut;
+mod unhashed;
 mod vcs;
 mod workspace;
 
+pub use cargo_util_terminal::style;
+pub(crate) use futures::executor::block_on;
+pub(crate) use futures::executor::block_on_stream;
+
 pub fn is_rustup() -> bool {
-    // ALLOWED: `RUSTUP_HOME` should only be read from process env, otherwise
-    // other tools may point to executables from incompatible distributions.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods, reason = "consistency with rustup")]
     std::env::var_os("RUSTUP_HOME").is_some()
 }
 
@@ -86,12 +95,26 @@ pub fn elapsed(duration: Duration) -> String {
 }
 
 /// Formats a number of bytes into a human readable SI-prefixed size.
-/// Returns a tuple of `(quantity, units)`.
-pub fn human_readable_bytes(bytes: u64) -> (f32, &'static str) {
-    static UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
-    let bytes = bytes as f32;
-    let i = ((bytes.log2() / 10.0) as usize).min(UNITS.len() - 1);
-    (bytes / 1024_f32.powi(i as i32), UNITS[i])
+pub struct HumanBytes(pub u64);
+
+impl std::fmt::Display for HumanBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+        let bytes = self.0 as f32;
+        let i = ((bytes.log2() / 10.0) as usize).min(UNITS.len() - 1);
+        let unit = UNITS[i];
+        let size = bytes / 1024_f32.powi(i as i32);
+
+        // Don't show a fractional number of bytes.
+        if i == 0 {
+            return write!(f, "{size}{unit}");
+        }
+
+        let Some(precision) = f.precision() else {
+            return write!(f, "{size}{unit}");
+        };
+        write!(f, "{size:.precision$}{unit}",)
+    }
 }
 
 pub fn indented_lines(text: &str) -> String {
@@ -162,32 +185,30 @@ pub fn get_umask() -> u32 {
 mod test {
     use super::*;
 
+    #[track_caller]
+    fn t(bytes: u64, expected: &str) {
+        assert_eq!(&HumanBytes(bytes).to_string(), expected);
+    }
+
     #[test]
     fn test_human_readable_bytes() {
-        assert_eq!(human_readable_bytes(0), (0., "B"));
-        assert_eq!(human_readable_bytes(8), (8., "B"));
-        assert_eq!(human_readable_bytes(1000), (1000., "B"));
-        assert_eq!(human_readable_bytes(1024), (1., "KiB"));
-        assert_eq!(human_readable_bytes(1024 * 420 + 512), (420.5, "KiB"));
-        assert_eq!(human_readable_bytes(1024 * 1024), (1., "MiB"));
+        t(0, "0B");
+        t(8, "8B");
+        t(1000, "1000B");
+        t(1024, "1KiB");
+        t(1024 * 420 + 512, "420.5KiB");
+        t(1024 * 1024, "1MiB");
+        t(1024 * 1024 + 1024 * 256, "1.25MiB");
+        t(1024 * 1024 * 1024, "1GiB");
+        t((1024. * 1024. * 1024. * 1.2345) as u64, "1.2345GiB");
+        t(1024 * 1024 * 1024 * 1024, "1TiB");
+        t(1024 * 1024 * 1024 * 1024 * 1024, "1PiB");
+        t(1024 * 1024 * 1024 * 1024 * 1024 * 1024, "1EiB");
+        t(u64::MAX, "16EiB");
+
         assert_eq!(
-            human_readable_bytes(1024 * 1024 + 1024 * 256),
-            (1.25, "MiB")
+            &format!("{:.3}", HumanBytes((1024. * 1.23456) as u64)),
+            "1.234KiB"
         );
-        assert_eq!(human_readable_bytes(1024 * 1024 * 1024), (1., "GiB"));
-        assert_eq!(
-            human_readable_bytes((1024. * 1024. * 1024. * 1.2345) as u64),
-            (1.2345, "GiB")
-        );
-        assert_eq!(human_readable_bytes(1024 * 1024 * 1024 * 1024), (1., "TiB"));
-        assert_eq!(
-            human_readable_bytes(1024 * 1024 * 1024 * 1024 * 1024),
-            (1., "PiB")
-        );
-        assert_eq!(
-            human_readable_bytes(1024 * 1024 * 1024 * 1024 * 1024 * 1024),
-            (1., "EiB")
-        );
-        assert_eq!(human_readable_bytes(u64::MAX), (16., "EiB"));
     }
 }

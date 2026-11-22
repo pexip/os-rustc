@@ -7,47 +7,48 @@ order to both reduce the orig tarball and the vendored crates within.
 
 Forwarded: not-needed
 ---
- Cargo.toml                              |  6 ------
- src/bootstrap/bootstrap.py              |  4 ----
- src/bootstrap/src/core/builder/cargo.rs |  5 +----
- src/bootstrap/src/core/builder/mod.rs   | 23 -----------------------
- src/build_helper/src/util.rs            | 21 +--------------------
- 5 files changed, 2 insertions(+), 57 deletions(-)
+ Cargo.toml                                          |  5 -----
+ src/bootstrap/bootstrap.py                          |  4 ----
+ src/bootstrap/src/core/build_steps/vendor.rs        |  5 -----
+ src/bootstrap/src/core/builder/cargo.rs             |  5 +----
+ src/bootstrap/src/core/builder/mod.rs               | 21 ---------------------
+ src/build_helper/src/util.rs                        |  2 ++
+ .../crates/rust-analyzer/src/config.rs              |  3 ++-
+ 7 files changed, 5 insertions(+), 40 deletions(-)
 
 diff --git a/Cargo.toml b/Cargo.toml
-index b773030..7d9b7ba 100644
+index 67c7a9d..e273c4b 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -21,21 +21,15 @@ members = [
-   "src/tools/tidy",
-   "src/tools/tier-check",
+@@ -9,7 +9,6 @@ members = [
+   "src/rustc-std-workspace/rustc-std-workspace-std",
+   "src/rustdoc-json-types",
    "src/tools/build-manifest",
--  "src/tools/remote-test-client",
--  "src/tools/remote-test-server",
-   "src/tools/rust-installer",
-   "src/tools/rustdoc",
--  "src/tools/rls",
-   "src/tools/rustfmt",
+-  "src/tools/bump-stage0",
+   "src/tools/cargotest",
+   "src/tools/clippy",
+   "src/tools/clippy/clippy_dev",
+@@ -26,12 +25,8 @@ members = [
+   "src/tools/lint-docs",
+   "src/tools/lld-wrapper",
+   "src/tools/llvm-bitcode-linker",
 -  "src/tools/miri",
 -  "src/tools/miri/cargo-miri",
-   "src/tools/rustdoc-themes",
-   "src/tools/unicode-table-generator",
-   "src/tools/jsondocck",
-   "src/tools/jsondoclint",
-   "src/tools/llvm-bitcode-linker",
-   "src/tools/html-checker",
--  "src/tools/bump-stage0",
+   "src/tools/miropt-test-tools",
+   "src/tools/opt-dist",
+-  "src/tools/remote-test-client",
+-  "src/tools/remote-test-server",
    "src/tools/replace-version-placeholder",
-   "src/tools/lld-wrapper",
-   "src/tools/collect-license-metadata",
+   "src/tools/run-make-support",
+   "src/tools/rust-installer",
 diff --git a/src/bootstrap/bootstrap.py b/src/bootstrap/bootstrap.py
-index 535bdec..3726682 100644
+index ad256c2..6335dc2 100644
 --- a/src/bootstrap/bootstrap.py
 +++ b/src/bootstrap/bootstrap.py
-@@ -1129,10 +1129,6 @@ class RustBuild(object):
-             "-Zroot-dir=" + self.rust_root,
-         ]
-         args.extend("--verbose" for _ in range(self.verbose))
+@@ -1159,10 +1159,6 @@ class RustBuild(object):
+         if "BOOTSTRAP_TRACING" in env:
+             args.append("--features=tracing")
+ 
 -        if self.use_locked_deps:
 -            args.append("--locked")
 -        if self.use_vendored_sources:
@@ -55,11 +56,30 @@ index 535bdec..3726682 100644
          if self.get_toml("metrics", "build"):
              args.append("--features")
              args.append("build-metrics")
+diff --git a/src/bootstrap/src/core/build_steps/vendor.rs b/src/bootstrap/src/core/build_steps/vendor.rs
+index 17bee20..2d9d7c1 100644
+--- a/src/bootstrap/src/core/build_steps/vendor.rs
++++ b/src/bootstrap/src/core/build_steps/vendor.rs
+@@ -21,14 +21,9 @@ pub fn default_paths_to_vendor(builder: &Builder<'_>) -> Vec<(PathBuf, Vec<&'sta
+         ("src/tools/cargo/Cargo.toml", vec!["src/tools/cargo"]),
+         ("src/tools/clippy/clippy_test_deps/Cargo.toml", vec![]),
+         ("src/tools/rust-analyzer/Cargo.toml", vec![]),
+-        ("compiler/rustc_codegen_cranelift/Cargo.toml", vec![]),
+-        ("compiler/rustc_codegen_gcc/Cargo.toml", vec![]),
+         ("library/Cargo.toml", vec![]),
+         ("src/bootstrap/Cargo.toml", vec![]),
+         ("src/tools/rustbook/Cargo.toml", SUBMODULES_FOR_RUSTBOOK.into()),
+-        ("src/tools/rustc-perf/Cargo.toml", vec!["src/tools/rustc-perf"]),
+-        ("src/tools/opt-dist/Cargo.toml", vec![]),
+-        ("src/doc/book/packages/trpl/Cargo.toml", vec![]),
+     ]
+     .into_iter()
+     .map(|(path, submodules)| (builder.src.join(path), submodules))
 diff --git a/src/bootstrap/src/core/builder/cargo.rs b/src/bootstrap/src/core/builder/cargo.rs
-index 432fbb8..a73e6cf 100644
+index 8247e87..e5ace94 100644
 --- a/src/bootstrap/src/core/builder/cargo.rs
 +++ b/src/bootstrap/src/core/builder/cargo.rs
-@@ -1140,10 +1140,7 @@ impl Builder<'_> {
+@@ -1350,10 +1350,7 @@ impl Builder<'_> {
              }
          }
  
@@ -72,20 +92,19 @@ index 432fbb8..a73e6cf 100644
          }
  
 diff --git a/src/bootstrap/src/core/builder/mod.rs b/src/bootstrap/src/core/builder/mod.rs
-index 30e42a5..579918d 100644
+index bc40231..342c26c 100644
 --- a/src/bootstrap/src/core/builder/mod.rs
 +++ b/src/bootstrap/src/core/builder/mod.rs
-@@ -841,26 +841,14 @@ impl<'a> Builder<'a> {
+@@ -776,8 +776,6 @@ impl<'a> Builder<'a> {
                  tool::Linkchecker,
                  tool::CargoTest,
                  tool::Compiletest,
 -                tool::RemoteTestServer,
 -                tool::RemoteTestClient,
                  tool::RustInstaller,
+                 tool::FeaturesStatusDump,
                  tool::Cargo,
--                tool::Rls,
-                 tool::RustAnalyzer,
-                 tool::RustAnalyzerProcMacroSrv,
+@@ -786,17 +784,8 @@ impl<'a> Builder<'a> {
                  tool::Rustdoc,
                  tool::Clippy,
                  tool::CargoClippy,
@@ -93,6 +112,7 @@ index 30e42a5..579918d 100644
 -                gcc::Gcc,
 -                llvm::Sanitizers,
                  tool::Rustfmt,
+                 tool::Cargofmt,
 -                tool::Miri,
 -                tool::CargoMiri,
 -                llvm::Lld,
@@ -102,18 +122,25 @@ index 30e42a5..579918d 100644
                  tool::OptimizedDist,
                  tool::CoverageDump,
                  tool::LlvmBitcodeLinker,
-@@ -901,10 +889,6 @@ impl<'a> Builder<'a> {
-                 check::Rustdoc,
-                 check::CodegenBackend,
+@@ -839,9 +828,6 @@ impl<'a> Builder<'a> {
+                 check::CraneliftCodegenBackend,
+                 check::GccCodegenBackend,
                  check::Clippy,
 -                check::Miri,
 -                check::CargoMiri,
 -                check::MiroptTestTools,
--                check::Rls,
                  check::Rustfmt,
                  check::RustAnalyzer,
                  check::TestFloatParse,
-@@ -958,8 +942,6 @@ impl<'a> Builder<'a> {
+@@ -887,7 +873,6 @@ impl<'a> Builder<'a> {
+                 test::CrateRustdoc,
+                 test::CrateRustdocJsonTypes,
+                 test::CrateBootstrap,
+-                test::RemoteTestClientTests,
+                 test::Linkcheck,
+                 test::TierCheck,
+                 test::Cargotest,
+@@ -906,8 +891,6 @@ impl<'a> Builder<'a> {
                  test::EmbeddedBook,
                  test::EditionGuide,
                  test::Rustfmt,
@@ -122,7 +149,7 @@ index 30e42a5..579918d 100644
                  test::Clippy,
                  test::CompiletestTest,
                  test::CrateRunMakeSupport,
-@@ -1000,7 +982,6 @@ impl<'a> Builder<'a> {
+@@ -947,7 +930,6 @@ impl<'a> Builder<'a> {
                  doc::CargoBook,
                  doc::Clippy,
                  doc::ClippyBook,
@@ -130,11 +157,7 @@ index 30e42a5..579918d 100644
                  doc::EmbeddedBook,
                  doc::EditionGuide,
                  doc::StyleGuide,
-@@ -1023,11 +1004,9 @@ impl<'a> Builder<'a> {
-                 dist::Analysis,
-                 dist::Src,
-                 dist::Cargo,
--                dist::Rls,
+@@ -974,7 +956,6 @@ impl<'a> Builder<'a> {
                  dist::RustAnalyzer,
                  dist::Rustfmt,
                  dist::Clippy,
@@ -142,15 +165,15 @@ index 30e42a5..579918d 100644
                  dist::LlvmTools,
                  dist::LlvmBitcodeLinker,
                  dist::RustDev,
-@@ -1053,7 +1032,6 @@ impl<'a> Builder<'a> {
+@@ -1005,7 +986,6 @@ impl<'a> Builder<'a> {
                  install::RustAnalyzer,
                  install::Rustfmt,
                  install::Clippy,
 -                install::Miri,
                  install::LlvmTools,
                  install::Src,
-             ),
-@@ -1061,7 +1039,6 @@ impl<'a> Builder<'a> {
+                 install::RustcCodegenCranelift,
+@@ -1015,7 +995,6 @@ impl<'a> Builder<'a> {
                  run::BuildManifest,
                  run::BumpStage0,
                  run::ReplaceVersionPlaceholder,
@@ -159,32 +182,29 @@ index 30e42a5..579918d 100644
                  run::GenerateCopyright,
                  run::GenerateWindowsSys,
 diff --git a/src/build_helper/src/util.rs b/src/build_helper/src/util.rs
-index 72c05c4..3be35b7 100644
+index 1bdbb75..861cd9c 100644
 --- a/src/build_helper/src/util.rs
 +++ b/src/build_helper/src/util.rs
-@@ -52,24 +52,5 @@ pub fn try_run(cmd: &mut Command, print_cmd_on_fail: bool) -> Result<(), ()> {
+@@ -61,6 +61,8 @@ pub fn try_run(cmd: &mut Command, print_cmd_on_fail: bool) -> Result<(), ()> {
  
  /// Returns the submodule paths from the `.gitmodules` file in the given directory.
- pub fn parse_gitmodules(target_dir: &Path) -> &[String] {
--    static SUBMODULES_PATHS: OnceLock<Vec<String>> = OnceLock::new();
--    let gitmodules = target_dir.join(".gitmodules");
--    assert!(gitmodules.exists(), "'{}' file is missing.", gitmodules.display());
--
--    let init_submodules_paths = || {
--        let file = File::open(gitmodules).unwrap();
--
--        let mut submodules_paths = vec![];
--        for line in BufReader::new(file).lines().map_while(Result::ok) {
--            let line = line.trim();
--            if line.starts_with("path") {
--                let actual_path = line.split(' ').last().expect("Couldn't get value of path");
--                submodules_paths.push(actual_path.to_owned());
--            }
--        }
--
--        submodules_paths
--    };
--
--    SUBMODULES_PATHS.get_or_init(|| init_submodules_paths())
-+    return &[];
- }
+ pub fn parse_gitmodules(target_dir: &Path) -> Vec<String> {
++    return vec![];
++
+     let gitmodules = target_dir.join(".gitmodules");
+     assert!(gitmodules.exists(), "'{}' file is missing.", gitmodules.display());
+ 
+diff --git a/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs b/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
+index f4c3f24..139aaca 100644
+--- a/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
++++ b/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs
+@@ -4204,7 +4204,8 @@ mod tests {
+ 
+     use super::*;
+ 
+-    #[test]
++    // Debian editors/ is pruned..
++    #[allow(dead_code)]
+     fn generate_package_json_config() {
+         let s = Config::json_schema();
+ 

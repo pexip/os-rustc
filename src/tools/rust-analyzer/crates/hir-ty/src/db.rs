@@ -1,306 +1,292 @@
 //! The home of `HirDatabase`, which is the Salsa database containing all the
 //! type inference-related queries.
 
-use std::sync;
-
-use base_db::{
-    impl_intern_key,
-    ra_salsa::{self, InternValueTrivial},
-    CrateId, Upcast,
-};
+use arrayvec::ArrayVec;
+use base_db::{Crate, target::TargetLoadError};
+use either::Either;
 use hir_def::{
-    db::DefDatabase, hir::ExprId, layout::TargetDataLayout, AdtId, BlockId, CallableDefId,
-    ConstParamId, DefWithBodyId, EnumVariantId, FunctionId, GeneralConstId, GenericDefId, ImplId,
-    LifetimeParamId, LocalFieldId, StaticId, TraitId, TypeAliasId, TypeOrConstParamId, VariantId,
+    AdtId, BuiltinDeriveImplId, CallableDefId, ConstId, ConstParamId, EnumVariantId,
+    ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ImplId, LifetimeParamId,
+    LocalFieldId, ModuleId, StaticId, TraitId, TypeAliasId, VariantId,
+    builtin_derive::BuiltinDeriveImplMethod,
+    db::DefDatabase,
+    expr_store::ExpressionStore,
+    hir::{ClosureKind, ExprId, generics::LocalTypeOrConstParamId},
+    layout::TargetDataLayout,
+    resolver::{HasResolver, Resolver},
+    signatures::{ConstSignature, StaticSignature},
 };
 use la_arena::ArenaMap;
-use smallvec::SmallVec;
+use span::Edition;
+use stdx::impl_from;
 use triomphe::Arc;
 
 use crate::{
-    chalk_db,
+    GenericDefaultsRef, GenericPredicates, ImplTraitId, InferBodyId, TyDefId, TyLoweringResult,
+    ValueTyDefId,
     consteval::ConstEvalError,
     dyn_compatibility::DynCompatibilityViolation,
     layout::{Layout, LayoutError},
-    lower::{Diagnostics, GenericDefaults, GenericPredicates},
-    method_resolution::{InherentImpls, TraitImpls, TyFingerprint},
+    lower::{GenericDefaults, TypeAliasBounds},
     mir::{BorrowckResult, MirBody, MirLowerError},
-    Binders, ClosureId, Const, FnDefId, ImplTraitId, ImplTraits, InferenceResult, Interner,
-    PolyFnSig, Substitution, TraitEnvironment, TraitRef, Ty, TyDefId, ValueTyDefId,
+    next_solver::{
+        Allocation, Clause, EarlyBinder, GenericArgs, ParamEnv, PolyFnSig, StoredClauses,
+        StoredEarlyBinder, StoredGenericArgs, StoredPolyFnSig, StoredTraitRef, StoredTy, TraitRef,
+        Ty, VariancesOf,
+    },
+    traits::{ParamEnvAndCrate, StoredParamEnvAndCrate},
 };
-use hir_expand::name::Name;
 
-#[ra_salsa::query_group(HirDatabaseStorage)]
-pub trait HirDatabase: DefDatabase + Upcast<dyn DefDatabase> {
-    #[ra_salsa::invoke(crate::infer::infer_query)]
-    fn infer(&self, def: DefWithBodyId) -> Arc<InferenceResult>;
-
+#[query_group::query_group]
+pub trait HirDatabase: DefDatabase + std::fmt::Debug {
     // region:mir
 
-    #[ra_salsa::invoke(crate::mir::mir_body_query)]
-    #[ra_salsa::cycle(crate::mir::mir_body_recover)]
-    fn mir_body(&self, def: DefWithBodyId) -> Result<Arc<MirBody>, MirLowerError>;
+    // FXME: Collapse `mir_body_for_closure` into `mir_body`
+    // and `monomorphized_mir_body_for_closure` into `monomorphized_mir_body`
+    #[salsa::transparent]
+    fn mir_body(&self, def: InferBodyId) -> Result<&MirBody, MirLowerError> {
+        crate::mir::mir_body_query(self, def).as_ref().map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::mir::mir_body_for_closure_query)]
-    fn mir_body_for_closure(&self, def: ClosureId) -> Result<Arc<MirBody>, MirLowerError>;
+    #[salsa::transparent]
+    fn mir_body_for_closure(&self, def: InternedClosureId) -> Result<&MirBody, MirLowerError> {
+        crate::mir::mir_body_for_closure_query(self, def).as_ref().map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::mir::monomorphized_mir_body_query)]
-    #[ra_salsa::cycle(crate::mir::monomorphized_mir_body_recover)]
+    #[salsa::transparent]
     fn monomorphized_mir_body(
         &self,
-        def: DefWithBodyId,
-        subst: Substitution,
-        env: Arc<TraitEnvironment>,
-    ) -> Result<Arc<MirBody>, MirLowerError>;
+        def: InferBodyId,
+        subst: StoredGenericArgs,
+        env: StoredParamEnvAndCrate,
+    ) -> Result<&MirBody, MirLowerError> {
+        crate::mir::monomorphized_mir_body_query(self, def, subst, env)
+            .as_ref()
+            .map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::mir::monomorphized_mir_body_for_closure_query)]
+    #[salsa::transparent]
     fn monomorphized_mir_body_for_closure(
         &self,
-        def: ClosureId,
-        subst: Substitution,
-        env: Arc<TraitEnvironment>,
-    ) -> Result<Arc<MirBody>, MirLowerError>;
+        def: InternedClosureId,
+        subst: StoredGenericArgs,
+        env: StoredParamEnvAndCrate,
+    ) -> Result<&MirBody, MirLowerError> {
+        crate::mir::monomorphized_mir_body_for_closure_query(self, def, subst, env)
+            .as_ref()
+            .map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::mir::borrowck_query)]
-    #[ra_salsa::lru]
-    fn borrowck(&self, def: DefWithBodyId) -> Result<Arc<[BorrowckResult]>, MirLowerError>;
+    #[salsa::transparent]
+    fn borrowck(&self, def: InferBodyId) -> Result<&[BorrowckResult], MirLowerError> {
+        crate::mir::borrowck_query(self, def).as_ref().map(|it| &**it).map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::consteval::const_eval_query)]
-    #[ra_salsa::cycle(crate::consteval::const_eval_recover)]
-    fn const_eval(
-        &self,
-        def: GeneralConstId,
-        subst: Substitution,
-        trait_env: Option<Arc<TraitEnvironment>>,
-    ) -> Result<Const, ConstEvalError>;
+    #[salsa::invoke(crate::consteval::const_eval)]
+    #[salsa::transparent]
+    fn const_eval<'db>(
+        &'db self,
+        def: ConstId,
+        subst: GenericArgs<'db>,
+        trait_env: Option<ParamEnvAndCrate<'db>>,
+    ) -> Result<Allocation<'db>, ConstEvalError>;
 
-    #[ra_salsa::invoke(crate::consteval::const_eval_static_query)]
-    #[ra_salsa::cycle(crate::consteval::const_eval_static_recover)]
-    fn const_eval_static(&self, def: StaticId) -> Result<Const, ConstEvalError>;
+    #[salsa::invoke(crate::consteval::anon_const_eval)]
+    #[salsa::transparent]
+    fn anon_const_eval<'db>(
+        &'db self,
+        def: AnonConstId,
+        subst: GenericArgs<'db>,
+        trait_env: Option<ParamEnvAndCrate<'db>>,
+    ) -> Result<Allocation<'db>, ConstEvalError>;
 
-    #[ra_salsa::invoke(crate::consteval::const_eval_discriminant_variant)]
-    #[ra_salsa::cycle(crate::consteval::const_eval_discriminant_recover)]
+    #[salsa::invoke(crate::consteval::const_eval_static)]
+    #[salsa::transparent]
+    fn const_eval_static<'db>(&'db self, def: StaticId) -> Result<Allocation<'db>, ConstEvalError>;
+
+    #[salsa::invoke(crate::consteval::const_eval_discriminant_variant)]
+    #[salsa::cycle(cycle_result = crate::consteval::const_eval_discriminant_cycle_result)]
     fn const_eval_discriminant(&self, def: EnumVariantId) -> Result<i128, ConstEvalError>;
 
-    #[ra_salsa::invoke(crate::method_resolution::lookup_impl_method_query)]
-    fn lookup_impl_method(
-        &self,
-        env: Arc<TraitEnvironment>,
+    #[salsa::invoke(crate::method_resolution::lookup_impl_method_query)]
+    #[salsa::transparent]
+    fn lookup_impl_method<'db>(
+        &'db self,
+        env: ParamEnvAndCrate<'db>,
         func: FunctionId,
-        fn_subst: Substitution,
-    ) -> (FunctionId, Substitution);
+        fn_subst: GenericArgs<'db>,
+    ) -> (Either<FunctionId, (BuiltinDeriveImplId, BuiltinDeriveImplMethod)>, GenericArgs<'db>);
 
     // endregion:mir
 
-    #[ra_salsa::invoke(crate::layout::layout_of_adt_query)]
-    #[ra_salsa::cycle(crate::layout::layout_of_adt_recover)]
+    #[salsa::invoke(crate::layout::layout_of_adt_query)]
+    #[salsa::cycle(cycle_result = crate::layout::layout_of_adt_cycle_result)]
     fn layout_of_adt(
         &self,
         def: AdtId,
-        subst: Substitution,
-        env: Arc<TraitEnvironment>,
+        args: StoredGenericArgs,
+        trait_env: StoredParamEnvAndCrate,
     ) -> Result<Arc<Layout>, LayoutError>;
 
-    #[ra_salsa::invoke(crate::layout::layout_of_ty_query)]
-    #[ra_salsa::cycle(crate::layout::layout_of_ty_recover)]
-    fn layout_of_ty(&self, ty: Ty, env: Arc<TraitEnvironment>) -> Result<Arc<Layout>, LayoutError>;
+    #[salsa::invoke(crate::layout::layout_of_ty_query)]
+    #[salsa::cycle(cycle_result = crate::layout::layout_of_ty_cycle_result)]
+    fn layout_of_ty(
+        &self,
+        ty: StoredTy,
+        env: StoredParamEnvAndCrate,
+    ) -> Result<Arc<Layout>, LayoutError>;
 
-    #[ra_salsa::invoke(crate::layout::target_data_layout_query)]
-    fn target_data_layout(&self, krate: CrateId) -> Result<Arc<TargetDataLayout>, Arc<str>>;
+    #[salsa::transparent]
+    fn target_data_layout(&self, krate: Crate) -> Result<&TargetDataLayout, TargetLoadError> {
+        crate::layout::target_data_layout_query(self, krate).as_ref().map_err(|err| err.clone())
+    }
 
-    #[ra_salsa::invoke(crate::dyn_compatibility::dyn_compatibility_of_trait_query)]
+    #[salsa::invoke(crate::dyn_compatibility::dyn_compatibility_of_trait_query)]
     fn dyn_compatibility_of_trait(&self, trait_: TraitId) -> Option<DynCompatibilityViolation>;
 
-    #[ra_salsa::invoke(crate::lower::ty_query)]
-    #[ra_salsa::cycle(crate::lower::ty_recover)]
-    fn ty(&self, def: TyDefId) -> Binders<Ty>;
+    #[salsa::invoke(crate::lower::ty_query)]
+    #[salsa::transparent]
+    fn ty<'db>(&'db self, def: TyDefId) -> EarlyBinder<'db, Ty<'db>>;
 
-    #[ra_salsa::invoke(crate::lower::type_for_type_alias_with_diagnostics_query)]
-    fn type_for_type_alias_with_diagnostics(&self, def: TypeAliasId) -> (Binders<Ty>, Diagnostics);
+    #[salsa::invoke(crate::lower::type_for_type_alias_with_diagnostics)]
+    #[salsa::transparent]
+    fn type_for_type_alias_with_diagnostics(
+        &self,
+        def: TypeAliasId,
+    ) -> &TyLoweringResult<StoredEarlyBinder<StoredTy>>;
 
     /// Returns the type of the value of the given constant, or `None` if the `ValueTyDefId` is
     /// a `StructId` or `EnumVariantId` with a record constructor.
-    #[ra_salsa::invoke(crate::lower::value_ty_query)]
-    fn value_ty(&self, def: ValueTyDefId) -> Option<Binders<Ty>>;
+    #[salsa::invoke(crate::lower::value_ty)]
+    #[salsa::transparent]
+    fn value_ty<'db>(&'db self, def: ValueTyDefId) -> Option<EarlyBinder<'db, Ty<'db>>>;
 
-    #[ra_salsa::invoke(crate::lower::impl_self_ty_with_diagnostics_query)]
-    #[ra_salsa::cycle(crate::lower::impl_self_ty_with_diagnostics_recover)]
-    fn impl_self_ty_with_diagnostics(&self, def: ImplId) -> (Binders<Ty>, Diagnostics);
-    #[ra_salsa::invoke(crate::lower::impl_self_ty_query)]
-    fn impl_self_ty(&self, def: ImplId) -> Binders<Ty>;
+    #[salsa::invoke(crate::lower::type_for_const)]
+    #[salsa::transparent]
+    fn type_for_const<'db>(&'db self, def: ConstId) -> EarlyBinder<'db, Ty<'db>>;
 
-    #[ra_salsa::invoke(crate::lower::const_param_ty_with_diagnostics_query)]
-    fn const_param_ty_with_diagnostics(&self, def: ConstParamId) -> (Ty, Diagnostics);
-    #[ra_salsa::invoke(crate::lower::const_param_ty_query)]
-    fn const_param_ty(&self, def: ConstParamId) -> Ty;
+    #[salsa::invoke(crate::lower::type_for_const_with_diagnostics)]
+    #[salsa::transparent]
+    fn type_for_const_with_diagnostics(
+        &self,
+        def: ConstId,
+    ) -> &TyLoweringResult<StoredEarlyBinder<StoredTy>>;
 
-    #[ra_salsa::invoke(crate::lower::impl_trait_with_diagnostics_query)]
-    fn impl_trait_with_diagnostics(&self, def: ImplId) -> Option<(Binders<TraitRef>, Diagnostics)>;
-    #[ra_salsa::invoke(crate::lower::impl_trait_query)]
-    fn impl_trait(&self, def: ImplId) -> Option<Binders<TraitRef>>;
+    #[salsa::invoke(crate::lower::type_for_static)]
+    #[salsa::transparent]
+    fn type_for_static<'db>(&'db self, def: StaticId) -> EarlyBinder<'db, Ty<'db>>;
 
-    #[ra_salsa::invoke(crate::lower::field_types_with_diagnostics_query)]
+    #[salsa::invoke(crate::lower::type_for_static_with_diagnostics)]
+    #[salsa::transparent]
+    fn type_for_static_with_diagnostics(
+        &self,
+        def: StaticId,
+    ) -> &TyLoweringResult<StoredEarlyBinder<StoredTy>>;
+
+    #[salsa::invoke(crate::lower::impl_self_ty_with_diagnostics)]
+    #[salsa::transparent]
+    fn impl_self_ty_with_diagnostics(
+        &self,
+        def: ImplId,
+    ) -> &TyLoweringResult<StoredEarlyBinder<StoredTy>>;
+
+    #[salsa::invoke(crate::lower::impl_self_ty_query)]
+    #[salsa::transparent]
+    fn impl_self_ty<'db>(&'db self, def: ImplId) -> EarlyBinder<'db, Ty<'db>>;
+
+    #[salsa::invoke(crate::lower::const_param_types_with_diagnostics)]
+    #[salsa::transparent]
+    fn const_param_types_with_diagnostics(
+        &self,
+        def: GenericDefId,
+    ) -> &TyLoweringResult<ArenaMap<LocalTypeOrConstParamId, StoredTy>>;
+
+    #[salsa::invoke(crate::lower::const_param_types)]
+    #[salsa::transparent]
+    fn const_param_types(&self, def: GenericDefId) -> &ArenaMap<LocalTypeOrConstParamId, StoredTy>;
+
+    #[salsa::invoke(crate::lower::const_param_ty)]
+    #[salsa::transparent]
+    fn const_param_ty<'db>(&'db self, def: ConstParamId) -> Ty<'db>;
+
+    #[salsa::invoke(crate::lower::impl_trait_with_diagnostics)]
+    #[salsa::transparent]
+    fn impl_trait_with_diagnostics(
+        &self,
+        def: ImplId,
+    ) -> &Option<TyLoweringResult<StoredEarlyBinder<StoredTraitRef>>>;
+
+    #[salsa::invoke(crate::lower::impl_trait_query)]
+    #[salsa::transparent]
+    fn impl_trait<'db>(&'db self, def: ImplId) -> Option<EarlyBinder<'db, TraitRef<'db>>>;
+
+    #[salsa::invoke(crate::lower::field_types_with_diagnostics)]
+    #[salsa::transparent]
     fn field_types_with_diagnostics(
         &self,
         var: VariantId,
-    ) -> (Arc<ArenaMap<LocalFieldId, Binders<Ty>>>, Diagnostics);
-    #[ra_salsa::invoke(crate::lower::field_types_query)]
-    fn field_types(&self, var: VariantId) -> Arc<ArenaMap<LocalFieldId, Binders<Ty>>>;
+    ) -> &TyLoweringResult<ArenaMap<LocalFieldId, StoredEarlyBinder<StoredTy>>>;
 
-    #[ra_salsa::invoke(crate::lower::callable_item_sig)]
-    fn callable_item_signature(&self, def: CallableDefId) -> PolyFnSig;
+    #[salsa::invoke(crate::lower::field_types_query)]
+    #[salsa::transparent]
+    fn field_types(&self, var: VariantId) -> &ArenaMap<LocalFieldId, StoredEarlyBinder<StoredTy>>;
 
-    #[ra_salsa::invoke(crate::lower::return_type_impl_traits)]
-    fn return_type_impl_traits(&self, def: FunctionId) -> Option<Arc<Binders<ImplTraits>>>;
+    #[salsa::invoke(crate::lower::callable_item_signature)]
+    #[salsa::transparent]
+    fn callable_item_signature<'db>(
+        &'db self,
+        def: CallableDefId,
+    ) -> EarlyBinder<'db, PolyFnSig<'db>>;
 
-    #[ra_salsa::invoke(crate::lower::type_alias_impl_traits)]
-    fn type_alias_impl_traits(&self, def: TypeAliasId) -> Option<Arc<Binders<ImplTraits>>>;
-
-    #[ra_salsa::invoke(crate::lower::generic_predicates_for_param_query)]
-    #[ra_salsa::cycle(crate::lower::generic_predicates_for_param_recover)]
-    fn generic_predicates_for_param(
+    #[salsa::invoke(crate::lower::callable_item_signature_with_diagnostics)]
+    #[salsa::transparent]
+    fn callable_item_signature_with_diagnostics(
         &self,
-        def: GenericDefId,
-        param_id: TypeOrConstParamId,
-        assoc_name: Option<Name>,
-    ) -> GenericPredicates;
+        def: CallableDefId,
+    ) -> &TyLoweringResult<StoredEarlyBinder<StoredPolyFnSig>>;
 
-    #[ra_salsa::invoke(crate::lower::generic_predicates_query)]
-    fn generic_predicates(&self, def: GenericDefId) -> GenericPredicates;
+    #[salsa::invoke(crate::lower::trait_environment)]
+    #[salsa::transparent]
+    fn trait_environment<'db>(&'db self, def: ExpressionStoreOwnerId) -> ParamEnv<'db>;
 
-    #[ra_salsa::invoke(crate::lower::generic_predicates_without_parent_with_diagnostics_query)]
-    fn generic_predicates_without_parent_with_diagnostics(
-        &self,
-        def: GenericDefId,
-    ) -> (GenericPredicates, Diagnostics);
-    #[ra_salsa::invoke(crate::lower::generic_predicates_without_parent_query)]
-    fn generic_predicates_without_parent(&self, def: GenericDefId) -> GenericPredicates;
-
-    #[ra_salsa::invoke(crate::lower::trait_environment_for_body_query)]
-    #[ra_salsa::transparent]
-    fn trait_environment_for_body(&self, def: DefWithBodyId) -> Arc<TraitEnvironment>;
-
-    #[ra_salsa::invoke(crate::lower::trait_environment_query)]
-    fn trait_environment(&self, def: GenericDefId) -> Arc<TraitEnvironment>;
-
-    #[ra_salsa::invoke(crate::lower::generic_defaults_with_diagnostics_query)]
-    #[ra_salsa::cycle(crate::lower::generic_defaults_with_diagnostics_recover)]
+    #[salsa::invoke(crate::lower::generic_defaults_with_diagnostics)]
+    #[salsa::transparent]
     fn generic_defaults_with_diagnostics(
         &self,
         def: GenericDefId,
-    ) -> (GenericDefaults, Diagnostics);
-    #[ra_salsa::invoke(crate::lower::generic_defaults_query)]
-    fn generic_defaults(&self, def: GenericDefId) -> GenericDefaults;
+    ) -> &TyLoweringResult<GenericDefaults>;
 
-    #[ra_salsa::invoke(InherentImpls::inherent_impls_in_crate_query)]
-    fn inherent_impls_in_crate(&self, krate: CrateId) -> Arc<InherentImpls>;
+    /// This returns an empty list if no parameter has default.
+    ///
+    /// The binders of the returned defaults are only up to (not including) this parameter.
+    #[salsa::invoke(crate::lower::generic_defaults)]
+    #[salsa::transparent]
+    fn generic_defaults(&self, def: GenericDefId) -> GenericDefaultsRef<'_>;
 
-    #[ra_salsa::invoke(InherentImpls::inherent_impls_in_block_query)]
-    fn inherent_impls_in_block(&self, block: BlockId) -> Option<Arc<InherentImpls>>;
-
-    /// Collects all crates in the dependency graph that have impls for the
-    /// given fingerprint. This is only used for primitive types and types
-    /// annotated with `rustc_has_incoherent_inherent_impls`; for other types
-    /// we just look at the crate where the type is defined.
-    #[ra_salsa::invoke(crate::method_resolution::incoherent_inherent_impl_crates)]
-    fn incoherent_inherent_impl_crates(
+    #[salsa::invoke(crate::lower::type_alias_bounds_with_diagnostics)]
+    #[salsa::transparent]
+    fn type_alias_bounds_with_diagnostics(
         &self,
-        krate: CrateId,
-        fp: TyFingerprint,
-    ) -> SmallVec<[CrateId; 2]>;
+        type_alias: TypeAliasId,
+    ) -> &TyLoweringResult<TypeAliasBounds<StoredEarlyBinder<StoredClauses>>>;
 
-    #[ra_salsa::invoke(TraitImpls::trait_impls_in_crate_query)]
-    fn trait_impls_in_crate(&self, krate: CrateId) -> Arc<TraitImpls>;
+    #[salsa::invoke(crate::lower::type_alias_bounds)]
+    #[salsa::transparent]
+    fn type_alias_bounds<'db>(
+        &'db self,
+        type_alias: TypeAliasId,
+    ) -> EarlyBinder<'db, &'db [Clause<'db>]>;
 
-    #[ra_salsa::invoke(TraitImpls::trait_impls_in_block_query)]
-    fn trait_impls_in_block(&self, block: BlockId) -> Option<Arc<TraitImpls>>;
+    #[salsa::invoke(crate::lower::type_alias_self_bounds)]
+    #[salsa::transparent]
+    fn type_alias_self_bounds<'db>(
+        &'db self,
+        type_alias: TypeAliasId,
+    ) -> EarlyBinder<'db, &'db [Clause<'db>]>;
 
-    #[ra_salsa::invoke(TraitImpls::trait_impls_in_deps_query)]
-    fn trait_impls_in_deps(&self, krate: CrateId) -> Arc<[Arc<TraitImpls>]>;
-
-    // Interned IDs for Chalk integration
-    #[ra_salsa::interned]
-    fn intern_callable_def(&self, callable_def: CallableDefId) -> InternedCallableDefId;
-    #[ra_salsa::interned]
-    fn intern_type_or_const_param_id(
-        &self,
-        param_id: TypeOrConstParamId,
-    ) -> InternedTypeOrConstParamId;
-    #[ra_salsa::interned]
-    fn intern_lifetime_param_id(&self, param_id: LifetimeParamId) -> InternedLifetimeParamId;
-    #[ra_salsa::interned]
-    fn intern_impl_trait_id(&self, id: ImplTraitId) -> InternedOpaqueTyId;
-    #[ra_salsa::interned]
-    fn intern_closure(&self, id: InternedClosure) -> InternedClosureId;
-    #[ra_salsa::interned]
-    fn intern_coroutine(&self, id: InternedCoroutine) -> InternedCoroutineId;
-
-    #[ra_salsa::invoke(chalk_db::associated_ty_data_query)]
-    fn associated_ty_data(
-        &self,
-        id: chalk_db::AssocTypeId,
-    ) -> sync::Arc<chalk_db::AssociatedTyDatum>;
-
-    #[ra_salsa::invoke(chalk_db::trait_datum_query)]
-    fn trait_datum(
-        &self,
-        krate: CrateId,
-        trait_id: chalk_db::TraitId,
-    ) -> sync::Arc<chalk_db::TraitDatum>;
-
-    #[ra_salsa::invoke(chalk_db::adt_datum_query)]
-    fn adt_datum(
-        &self,
-        krate: CrateId,
-        struct_id: chalk_db::AdtId,
-    ) -> sync::Arc<chalk_db::AdtDatum>;
-
-    #[ra_salsa::invoke(chalk_db::impl_datum_query)]
-    fn impl_datum(
-        &self,
-        krate: CrateId,
-        impl_id: chalk_db::ImplId,
-    ) -> sync::Arc<chalk_db::ImplDatum>;
-
-    #[ra_salsa::invoke(chalk_db::fn_def_datum_query)]
-    fn fn_def_datum(&self, fn_def_id: FnDefId) -> sync::Arc<chalk_db::FnDefDatum>;
-
-    #[ra_salsa::invoke(chalk_db::fn_def_variance_query)]
-    fn fn_def_variance(&self, fn_def_id: FnDefId) -> chalk_db::Variances;
-
-    #[ra_salsa::invoke(chalk_db::adt_variance_query)]
-    fn adt_variance(&self, adt_id: chalk_db::AdtId) -> chalk_db::Variances;
-
-    #[ra_salsa::invoke(chalk_db::associated_ty_value_query)]
-    fn associated_ty_value(
-        &self,
-        krate: CrateId,
-        id: chalk_db::AssociatedTyValueId,
-    ) -> sync::Arc<chalk_db::AssociatedTyValue>;
-
-    #[ra_salsa::invoke(crate::traits::normalize_projection_query)]
-    #[ra_salsa::transparent]
-    fn normalize_projection(
-        &self,
-        projection: crate::ProjectionTy,
-        env: Arc<TraitEnvironment>,
-    ) -> Ty;
-
-    #[ra_salsa::invoke(crate::traits::trait_solve_query)]
-    fn trait_solve(
-        &self,
-        krate: CrateId,
-        block: Option<BlockId>,
-        goal: crate::Canonical<crate::InEnvironment<crate::Goal>>,
-    ) -> Option<crate::Solution>;
-
-    #[ra_salsa::invoke(chalk_db::program_clauses_for_chalk_env_query)]
-    fn program_clauses_for_chalk_env(
-        &self,
-        krate: CrateId,
-        block: Option<BlockId>,
-        env: chalk_ir::Environment<Interner>,
-    ) -> chalk_ir::ProgramClauses<Interner>;
+    #[salsa::invoke(crate::variance::variances_of)]
+    #[salsa::transparent]
+    fn variances_of<'db>(&'db self, def: GenericDefId) -> VariancesOf<'db>;
 }
 
 #[test]
@@ -308,41 +294,222 @@ fn hir_database_is_dyn_compatible() {
     fn _assert_dyn_compatible(_: &dyn HirDatabase) {}
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedTypeOrConstParamId(ra_salsa::InternId);
-impl_intern_key!(InternedTypeOrConstParamId);
+#[salsa_macros::interned(no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedLifetimeParamId {
+    /// This stores the param and its index.
+    pub loc: (LifetimeParamId, u32),
+}
+
+#[salsa_macros::interned(no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedConstParamId {
+    pub loc: ConstParamId,
+}
+
+#[salsa_macros::interned(no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedOpaqueTyId {
+    pub loc: ImplTraitId,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedLifetimeParamId(ra_salsa::InternId);
-impl_intern_key!(InternedLifetimeParamId);
+pub struct InternedClosure {
+    pub owner: InferBodyId,
+    pub expr: ExprId,
+    pub kind: ClosureKind,
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedConstParamId(ra_salsa::InternId);
-impl_intern_key!(InternedConstParamId);
+#[salsa_macros::interned(constructor = new_impl, no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedClosureId {
+    pub loc: InternedClosure,
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedOpaqueTyId(ra_salsa::InternId);
-impl_intern_key!(InternedOpaqueTyId);
+impl InternedClosureId {
+    #[inline]
+    pub fn new(db: &dyn HirDatabase, loc: InternedClosure) -> Self {
+        if cfg!(debug_assertions) {
+            let store = ExpressionStore::of(db, loc.owner.expression_store_owner(db));
+            let expr = &store[loc.expr];
+            assert!(
+                matches!(
+                    expr,
+                    hir_def::hir::Expr::Closure {
+                        closure_kind: hir_def::hir::ClosureKind::Closure,
+                        ..
+                    }
+                ),
+                "expected a closure, found {expr:?}"
+            );
+        }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedClosureId(ra_salsa::InternId);
-impl_intern_key!(InternedClosureId);
+        Self::new_impl(db, loc)
+    }
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedClosure(pub DefWithBodyId, pub ExprId);
+#[salsa_macros::interned(constructor = new_impl, no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedCoroutineId {
+    pub loc: InternedClosure,
+}
 
-impl InternValueTrivial for InternedClosure {}
+impl InternedCoroutineId {
+    #[inline]
+    pub fn new(db: &dyn HirDatabase, loc: InternedClosure) -> Self {
+        if cfg!(debug_assertions) {
+            let store = ExpressionStore::of(db, loc.owner.expression_store_owner(db));
+            let expr = &store[loc.expr];
+            assert!(
+                matches!(
+                    expr,
+                    hir_def::hir::Expr::Closure {
+                        closure_kind: hir_def::hir::ClosureKind::OldCoroutine(_)
+                            | hir_def::hir::ClosureKind::Coroutine { .. },
+                        ..
+                    }
+                ),
+                "expected a coroutine, found {expr:?}"
+            );
+        }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedCoroutineId(ra_salsa::InternId);
-impl_intern_key!(InternedCoroutineId);
+        Self::new_impl(db, loc)
+    }
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InternedCoroutine(pub DefWithBodyId, pub ExprId);
-impl InternValueTrivial for InternedCoroutine {}
+#[salsa_macros::interned(constructor = new_impl, no_lifetime, debug, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct InternedCoroutineClosureId {
+    pub loc: InternedClosure,
+}
 
-/// This exists just for Chalk, because Chalk just has a single `FnDefId` where
-/// we have different IDs for struct and enum variant constructors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
-pub struct InternedCallableDefId(ra_salsa::InternId);
-impl_intern_key!(InternedCallableDefId);
+impl InternedCoroutineClosureId {
+    #[inline]
+    pub fn new(db: &dyn HirDatabase, loc: InternedClosure) -> Self {
+        if cfg!(debug_assertions) {
+            let store = ExpressionStore::of(db, loc.owner.expression_store_owner(db));
+            let expr = &store[loc.expr];
+            assert!(
+                matches!(
+                    expr,
+                    hir_def::hir::Expr::Closure {
+                        closure_kind: hir_def::hir::ClosureKind::CoroutineClosure(_),
+                        ..
+                    }
+                ),
+                "expected a coroutine closure, found {expr:?}"
+            );
+        }
+
+        Self::new_impl(db, loc)
+    }
+}
+
+/// An anonymous const expression that appears in a type position (e.g., array lengths,
+/// const generic arguments like `{ N + 1 }`, or const param defaults). Unlike named constants,
+/// these don't have their own `Body` — their expressions live in the parent's signature `ExpressionStore`.
+#[derive(Debug, Hash, PartialEq, Eq, Clone)]
+pub struct AnonConstLoc {
+    /// The owner store containing this expression.
+    pub owner: ExpressionStoreOwnerId,
+    /// The ExprId within the owner's ExpressionStore that is the root
+    /// of this anonymous const expression.
+    pub expr: ExprId,
+    pub ty: StoredEarlyBinder<StoredTy>,
+    /// Whether to allow using generic params from the owner.
+    /// true for array repeats, false for everything else.
+    pub(crate) allow_using_generic_params: bool,
+}
+
+#[salsa_macros::interned(debug, no_lifetime, revisions = usize::MAX)]
+#[derive(PartialOrd, Ord)]
+pub struct AnonConstId {
+    #[returns(ref)]
+    pub loc: AnonConstLoc,
+}
+
+impl HasModule for AnonConstId {
+    fn module(&self, db: &dyn DefDatabase) -> ModuleId {
+        self.loc(db).owner.module(db)
+    }
+}
+
+impl HasResolver for AnonConstId {
+    fn resolver(self, db: &dyn DefDatabase) -> Resolver<'_> {
+        self.loc(db).owner.resolver(db)
+    }
+}
+
+impl AnonConstId {
+    pub fn all_from_signature(
+        db: &dyn HirDatabase,
+        def: GenericDefId,
+    ) -> ArrayVec<&[AnonConstId], 5> {
+        let mut result = ArrayVec::new();
+
+        // Queries common to all generic defs:
+        result.push(db.generic_defaults_with_diagnostics(def).defined_anon_consts());
+        result.push(GenericPredicates::query_with_diagnostics(db, def).defined_anon_consts());
+        result.push(db.const_param_types_with_diagnostics(def).defined_anon_consts());
+
+        match def {
+            GenericDefId::ImplId(id) => {
+                result.push(db.impl_self_ty_with_diagnostics(id).defined_anon_consts());
+                if let Some(trait_ref) = db.impl_trait_with_diagnostics(id) {
+                    result.push(trait_ref.defined_anon_consts());
+                }
+            }
+            GenericDefId::TypeAliasId(id) => {
+                result.push(db.type_for_type_alias_with_diagnostics(id).defined_anon_consts());
+                result.push(db.type_alias_bounds_with_diagnostics(id).defined_anon_consts());
+            }
+            GenericDefId::FunctionId(id) => result
+                .push(db.callable_item_signature_with_diagnostics(id.into()).defined_anon_consts()),
+            GenericDefId::ConstId(def) => {
+                result.push(db.type_for_const_with_diagnostics(def).defined_anon_consts())
+            }
+            GenericDefId::StaticId(def) => {
+                result.push(db.type_for_static_with_diagnostics(def).defined_anon_consts())
+            }
+            GenericDefId::TraitId(_) | GenericDefId::AdtId(_) => {}
+        }
+
+        result
+    }
+}
+
+/// A constant, which might appears as a const item, an anonymous const block in expressions
+/// or patterns, or as a constant in types with const generics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa_macros::Supertype)]
+pub enum GeneralConstId {
+    ConstId(ConstId),
+    StaticId(StaticId),
+    AnonConstId(AnonConstId),
+}
+
+impl_from!(ConstId, StaticId, AnonConstId for GeneralConstId);
+
+impl GeneralConstId {
+    pub fn generic_def(self, db: &dyn HirDatabase) -> Option<GenericDefId> {
+        match self {
+            GeneralConstId::ConstId(it) => Some(it.into()),
+            GeneralConstId::StaticId(it) => Some(it.into()),
+            GeneralConstId::AnonConstId(it) => Some(it.loc(db).owner.generic_def(db)),
+        }
+    }
+
+    pub fn name(self, db: &dyn DefDatabase) -> String {
+        match self {
+            GeneralConstId::StaticId(it) => {
+                StaticSignature::of(db, it).name.display(db, Edition::CURRENT).to_string()
+            }
+            GeneralConstId::ConstId(const_id) => {
+                ConstSignature::of(db, const_id).name.as_ref().map_or_else(
+                    || "_".to_owned(),
+                    |name| name.display(db, Edition::CURRENT).to_string(),
+                )
+            }
+            GeneralConstId::AnonConstId(_) => "{const}".to_owned(),
+        }
+    }
+}

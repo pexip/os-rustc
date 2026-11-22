@@ -10,12 +10,12 @@ Forwarded: not-needed
  1 file changed, 12 insertions(+)
 
 diff --git a/src/bootstrap/src/core/builder/cargo.rs b/src/bootstrap/src/core/builder/cargo.rs
-index a73e6cf..55e4cc4 100644
+index e5ace94..f521d17 100644
 --- a/src/bootstrap/src/core/builder/cargo.rs
 +++ b/src/bootstrap/src/core/builder/cargo.rs
-@@ -627,6 +627,18 @@ impl Builder<'_> {
-         // #[cfg(bootstrap)] as we are transition `test` to userspace cfg
-         hostflags.arg("--check-cfg=cfg(test)");
+@@ -772,6 +772,18 @@ impl Builder<'_> {
+             hostflags.arg("--cfg=bootstrap");
+         }
  
 +        // Debian-specific stuff here
 +        // set linker flags from LDFLAGS

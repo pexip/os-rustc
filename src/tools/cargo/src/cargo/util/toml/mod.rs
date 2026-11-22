@@ -1,52 +1,55 @@
-use annotate_snippets::{Level, Snippet};
+use cargo_util_terminal::report::{AnnotationKind, Group, Level, Snippet};
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::{self, FromStr};
 
-use crate::core::summary::MissingDependencyError;
 use crate::AlreadyPrintedError;
-use anyhow::{anyhow, bail, Context as _};
+use crate::core::summary::MissingDependencyError;
+use anyhow::{Context as _, anyhow, bail};
 use cargo_platform::Platform;
 use cargo_util::paths;
 use cargo_util_schemas::manifest::{
     self, PackageName, PathBaseName, TomlDependency, TomlDetailedDependency, TomlManifest,
+    TomlPackageBuild, TomlWorkspace,
 };
 use cargo_util_schemas::manifest::{RustVersion, StringOrBool};
 use itertools::Itertools;
-use lazycell::LazyCell;
 use pathdiff::diff_paths;
-use toml_edit::ImDocument;
 use url::Url;
 
 use crate::core::compiler::{CompileKind, CompileTarget};
 use crate::core::dependency::{Artifact, ArtifactTarget, DepKind};
 use crate::core::manifest::{ManifestMetadata, TargetSourcePath};
 use crate::core::resolver::ResolveBehavior;
-use crate::core::{find_workspace_root, resolve_relative_path, CliUnstable, FeatureValue};
+use crate::core::{
+    CliUnstable, FeatureValue, Patch, PatchLocation, find_workspace_root, resolve_relative_path,
+};
 use crate::core::{Dependency, Manifest, Package, PackageId, Summary, Target};
 use crate::core::{Edition, EitherManifest, Feature, Features, VirtualManifest, Workspace};
 use crate::core::{GitReference, PackageIdSpec, SourceId, WorkspaceConfig, WorkspaceRootConfig};
+use crate::diagnostics::get_key_value_span;
+use crate::diagnostics::rel_cwd_manifest_path;
 use crate::sources::{CRATES_IO_INDEX, CRATES_IO_REGISTRY};
 use crate::util::errors::{CargoResult, ManifestError};
 use crate::util::interning::InternedString;
-use crate::util::lints::{get_span, rel_cwd_manifest_path};
-use crate::util::{self, context::ConfigRelativePath, GlobalContext, IntoUrl, OptVersionReq};
+use crate::util::{
+    self, GlobalContext, IntoUrl, OnceExt, OptVersionReq, context::ConfigRelativePath,
+    context::TOP_LEVEL_CONFIG_KEYS,
+};
 
 mod embedded;
 mod targets;
 
 use self::targets::to_targets;
 
-pub use embedded::ScriptSource;
-
 /// See also `bin/cargo/commands/run.rs`s `is_manifest_command`
 pub fn is_embedded(path: &Path) -> bool {
     let ext = path.extension();
-    ext == Some(OsStr::new("rs")) ||
-        // Provide better errors by not considering directories to be embedded manifests
-        (ext.is_none() && path.is_file())
+    ext == Some(OsStr::new("rs")) || ext.is_none()
 }
 
 /// Loads a `Cargo.toml` from a file on disk.
@@ -66,22 +69,22 @@ pub fn read_manifest(
     let mut warnings = Default::default();
     let mut errors = Default::default();
 
-    let contents =
-        read_toml_string(path, gctx).map_err(|err| ManifestError::new(err, path.into()))?;
-    let document =
-        parse_document(&contents).map_err(|e| emit_diagnostic(e.into(), &contents, path, gctx))?;
+    let is_embedded = is_embedded(path);
+    let contents = read_toml_string(path, is_embedded, gctx)?;
+    let document = parse_document(&contents)
+        .map_err(|e| emit_toml_diagnostic(e.into(), &contents, path, gctx))?;
     let original_toml = deserialize_toml(&document)
-        .map_err(|e| emit_diagnostic(e.into(), &contents, path, gctx))?;
+        .map_err(|e| emit_toml_diagnostic(e.into(), &contents, path, gctx))?;
 
     let mut manifest = (|| {
         let empty = Vec::new();
         let cargo_features = original_toml.cargo_features.as_ref().unwrap_or(&empty);
         let features = Features::new(cargo_features, gctx, &mut warnings, source_id.is_path())?;
-        let workspace_config = to_workspace_config(&original_toml, path, gctx, &mut warnings)?;
+        let workspace_config =
+            to_workspace_config(&original_toml, path, is_embedded, gctx, &mut warnings)?;
         if let WorkspaceConfig::Root(ws_root_config) = &workspace_config {
             let package_root = path.parent().unwrap();
-            gctx.ws_roots
-                .borrow_mut()
+            gctx.ws_roots()
                 .insert(package_root.to_owned(), ws_root_config.clone());
         }
         let normalized_toml = normalize_toml(
@@ -89,6 +92,7 @@ pub fn read_manifest(
             &features,
             &workspace_config,
             path,
+            is_embedded,
             gctx,
             &mut warnings,
             &mut errors,
@@ -96,23 +100,25 @@ pub fn read_manifest(
 
         if normalized_toml.package().is_some() {
             to_real_manifest(
-                contents,
-                document,
+                Some(contents),
+                Some(document),
                 original_toml,
                 normalized_toml,
                 features,
                 workspace_config,
                 source_id,
                 path,
+                is_embedded,
                 gctx,
                 &mut warnings,
                 &mut errors,
             )
             .map(EitherManifest::Real)
         } else if normalized_toml.workspace.is_some() {
+            assert!(!is_embedded);
             to_virtual_manifest(
-                contents,
-                document,
+                Some(contents),
+                Some(document),
                 original_toml,
                 normalized_toml,
                 features,
@@ -146,28 +152,41 @@ pub fn read_manifest(
 }
 
 #[tracing::instrument(skip_all)]
-fn read_toml_string(path: &Path, gctx: &GlobalContext) -> CargoResult<String> {
-    let mut contents = paths::read(path)?;
-    if is_embedded(path) {
+fn read_toml_string(path: &Path, is_embedded: bool, gctx: &GlobalContext) -> CargoResult<String> {
+    let mut contents = paths::read(path).map_err(|err| ManifestError::new(err, path.into()))?;
+    if is_embedded {
         if !gctx.cli_unstable().script {
             anyhow::bail!("parsing `{}` requires `-Zscript`", path.display());
         }
-        contents = embedded::expand_manifest(&contents, path, gctx)?;
+        contents = embedded::expand_manifest(&contents)
+            .map_err(|e| emit_frontmatter_diagnostic(e, &contents, path, gctx))?;
     }
     Ok(contents)
 }
 
 #[tracing::instrument(skip_all)]
-fn parse_document(contents: &str) -> Result<toml_edit::ImDocument<String>, toml_edit::de::Error> {
-    toml_edit::ImDocument::parse(contents.to_owned()).map_err(Into::into)
+fn parse_document(
+    contents: &str,
+) -> Result<toml::Spanned<toml::de::DeTable<'static>>, toml::de::Error> {
+    let mut table = toml::de::DeTable::parse(contents)?;
+    table.get_mut().make_owned();
+    // SAFETY: `DeTable::make_owned` ensures no borrows remain and the lifetime does not affect
+    // layout
+    let table = unsafe {
+        std::mem::transmute::<
+            toml::Spanned<toml::de::DeTable<'_>>,
+            toml::Spanned<toml::de::DeTable<'static>>,
+        >(table)
+    };
+    Ok(table)
 }
 
 #[tracing::instrument(skip_all)]
 fn deserialize_toml(
-    document: &toml_edit::ImDocument<String>,
-) -> Result<manifest::TomlManifest, toml_edit::de::Error> {
+    document: &toml::Spanned<toml::de::DeTable<'static>>,
+) -> Result<manifest::TomlManifest, toml::de::Error> {
     let mut unused = BTreeSet::new();
-    let deserializer = toml_edit::de::Deserializer::from(document.clone());
+    let deserializer = toml::de::Deserializer::from(document.clone());
     let mut document: manifest::TomlManifest = serde_ignored::deserialize(deserializer, |path| {
         let mut key = String::new();
         stringify(&mut key, &path);
@@ -205,9 +224,14 @@ fn stringify(dst: &mut String, path: &serde_ignored::Path<'_>) {
 fn to_workspace_config(
     original_toml: &manifest::TomlManifest,
     manifest_file: &Path,
+    is_embedded: bool,
     gctx: &GlobalContext,
     warnings: &mut Vec<String>,
 ) -> CargoResult<WorkspaceConfig> {
+    if is_embedded {
+        let ws_root_config = to_workspace_root_config(&TomlWorkspace::default(), manifest_file);
+        return Ok(WorkspaceConfig::Root(ws_root_config));
+    }
     let workspace_config = match (
         original_toml.workspace.as_ref(),
         original_toml.package().and_then(|p| p.workspace.as_ref()),
@@ -271,13 +295,14 @@ fn normalize_toml(
     features: &Features,
     workspace_config: &WorkspaceConfig,
     manifest_file: &Path,
+    is_embedded: bool,
     gctx: &GlobalContext,
     warnings: &mut Vec<String>,
     errors: &mut Vec<String>,
 ) -> CargoResult<manifest::TomlManifest> {
     let package_root = manifest_file.parent().unwrap();
 
-    let inherit_cell: LazyCell<InheritableFields> = LazyCell::new();
+    let inherit_cell: OnceCell<InheritableFields> = OnceCell::new();
     let inherit = || {
         inherit_cell
             .try_borrow_with(|| load_inheritable_fields(gctx, manifest_file, &workspace_config))
@@ -302,7 +327,11 @@ fn normalize_toml(
         build_dependencies2: None,
         target: None,
         lints: None,
-        workspace: original_toml.workspace.clone(),
+        hints: None,
+        workspace: original_toml.workspace.clone().or_else(|| {
+            // Prevent looking for a workspace by `read_manifest_from_str`
+            is_embedded.then(manifest::TomlWorkspace::default)
+        }),
         profile: original_toml.profile.clone(),
         patch: normalize_patch(
             gctx,
@@ -314,10 +343,25 @@ fn normalize_toml(
         _unused_keys: Default::default(),
     };
 
-    if let Some(original_package) = original_toml.package() {
-        let package_name = &original_package.name;
-
-        let normalized_package = normalize_package_toml(original_package, package_root, &inherit)?;
+    if let Some(original_package) = original_toml.package().map(Cow::Borrowed).or_else(|| {
+        if is_embedded {
+            Some(Cow::Owned(Box::new(manifest::TomlPackage::default())))
+        } else {
+            None
+        }
+    }) {
+        let normalized_package = normalize_package_toml(
+            &original_package,
+            manifest_file,
+            is_embedded,
+            gctx,
+            &inherit,
+            features,
+        )?;
+        let package_name = &normalized_package
+            .normalized_name()
+            .expect("previously normalized")
+            .clone();
         let edition = normalized_package
             .normalized_edition()
             .expect("previously normalized")
@@ -328,20 +372,47 @@ fn normalize_toml(
 
         normalized_toml.features = normalize_features(original_toml.features.as_ref())?;
 
+        let auto_embedded = is_embedded.then_some(false);
         normalized_toml.lib = targets::normalize_lib(
             original_toml.lib.as_ref(),
             package_root,
-            &original_package.name,
+            package_name,
             edition,
-            original_package.autolib,
+            original_package.autolib.or(auto_embedded),
             warnings,
         )?;
+        let original_toml_bin = if is_embedded {
+            let name = package_name.as_ref().to_owned();
+            let manifest_file_name = manifest_file
+                .file_name()
+                .expect("file name enforced previously");
+            let path = PathBuf::from(manifest_file_name);
+            Cow::Owned(Some(vec![manifest::TomlBinTarget {
+                name: Some(name),
+                crate_type: None,
+                crate_type2: None,
+                path: Some(manifest::PathValue(path)),
+                filename: None,
+                test: None,
+                doctest: None,
+                bench: None,
+                doc: None,
+                doc_scrape_examples: None,
+                proc_macro: None,
+                proc_macro2: None,
+                harness: None,
+                required_features: None,
+                edition: None,
+            }]))
+        } else {
+            Cow::Borrowed(&original_toml.bin)
+        };
         normalized_toml.bin = Some(targets::normalize_bins(
-            original_toml.bin.as_ref(),
+            original_toml_bin.as_ref().as_ref(),
             package_root,
-            &original_package.name,
+            package_name,
             edition,
-            original_package.autobins,
+            original_package.autobins.or(auto_embedded),
             warnings,
             errors,
             normalized_toml.lib.is_some(),
@@ -350,7 +421,7 @@ fn normalize_toml(
             original_toml.example.as_ref(),
             package_root,
             edition,
-            original_package.autoexamples,
+            original_package.autoexamples.or(auto_embedded),
             warnings,
             errors,
         )?);
@@ -358,7 +429,7 @@ fn normalize_toml(
             original_toml.test.as_ref(),
             package_root,
             edition,
-            original_package.autotests,
+            original_package.autotests.or(auto_embedded),
             warnings,
             errors,
         )?);
@@ -366,7 +437,7 @@ fn normalize_toml(
             original_toml.bench.as_ref(),
             package_root,
             edition,
-            original_package.autobenches,
+            original_package.autobenches.or(auto_embedded),
             warnings,
             errors,
         )?);
@@ -376,7 +447,7 @@ fn normalize_toml(
             edition,
             &features,
             original_toml.dependencies.as_ref(),
-            None,
+            DepKind::Normal,
             &inherit,
             &workspace_root,
             package_root,
@@ -396,7 +467,7 @@ fn normalize_toml(
             edition,
             &features,
             original_toml.dev_dependencies(),
-            Some(DepKind::Development),
+            DepKind::Development,
             &inherit,
             &workspace_root,
             package_root,
@@ -416,7 +487,7 @@ fn normalize_toml(
             edition,
             &features,
             original_toml.build_dependencies(),
-            Some(DepKind::Build),
+            DepKind::Build,
             &inherit,
             &workspace_root,
             package_root,
@@ -429,7 +500,7 @@ fn normalize_toml(
                 edition,
                 &features,
                 platform.dependencies.as_ref(),
-                None,
+                DepKind::Normal,
                 &inherit,
                 &workspace_root,
                 package_root,
@@ -449,7 +520,7 @@ fn normalize_toml(
                 edition,
                 &features,
                 platform.dev_dependencies(),
-                Some(DepKind::Development),
+                DepKind::Development,
                 &inherit,
                 &workspace_root,
                 package_root,
@@ -469,7 +540,7 @@ fn normalize_toml(
                 edition,
                 &features,
                 platform.build_dependencies(),
-                Some(DepKind::Build),
+                DepKind::Build,
                 &inherit,
                 &workspace_root,
                 package_root,
@@ -497,6 +568,8 @@ fn normalize_toml(
             workspace: false,
             lints,
         });
+
+        normalized_toml.hints = original_toml.hints.clone();
 
         normalized_toml.badges = original_toml.badges.clone();
     } else {
@@ -542,135 +615,217 @@ fn normalize_patch<'a>(
 #[tracing::instrument(skip_all)]
 fn normalize_package_toml<'a>(
     original_package: &manifest::TomlPackage,
-    package_root: &Path,
+    manifest_file: &Path,
+    is_embedded: bool,
+    gctx: &GlobalContext,
     inherit: &dyn Fn() -> CargoResult<&'a InheritableFields>,
+    features: &Features,
 ) -> CargoResult<Box<manifest::TomlPackage>> {
-    let normalized_package = manifest::TomlPackage {
-        edition: original_package
-            .edition
+    let package_root = manifest_file.parent().unwrap();
+
+    let edition = original_package
+        .edition
+        .clone()
+        .map(|value| field_inherit_with(value, "edition", || inherit()?.edition()))
+        .transpose()?
+        .map(manifest::InheritableField::Value)
+        .or_else(|| {
+            if is_embedded {
+                const DEFAULT_EDITION: crate::core::features::Edition =
+                    crate::core::features::Edition::LATEST_STABLE;
+                let mut report = vec![Group::with_title(Level::WARNING.secondary_title(format!(
+                    "`package.edition` is unspecified, defaulting to the latest edition (currently `{DEFAULT_EDITION}`)"
+                )))];
+                if !matches!(gctx.shell().verbosity(), cargo_util_terminal::Verbosity::Quiet) {
+                    report.push(Group::with_title(Level::HELP.secondary_title(format!(
+                        "to pin the edition, run `cargo fix --manifest-path {}`", manifest_file.display()
+                    ))));
+                }
+                let _ = gctx.shell().print_report(&report, true);
+                Some(manifest::InheritableField::Value(
+                    DEFAULT_EDITION.to_string(),
+                ))
+            } else {
+                None
+            }
+        });
+    let rust_version = original_package
+        .rust_version
+        .clone()
+        .map(|value| field_inherit_with(value, "rust-version", || inherit()?.rust_version()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let name = Some(
+        original_package
+            .name
             .clone()
-            .map(|value| field_inherit_with(value, "edition", || inherit()?.edition()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        rust_version: original_package
-            .rust_version
-            .clone()
-            .map(|value| field_inherit_with(value, "rust-version", || inherit()?.rust_version()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        name: original_package.name.clone(),
-        version: original_package
-            .version
-            .clone()
-            .map(|value| field_inherit_with(value, "version", || inherit()?.version()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        authors: original_package
-            .authors
-            .clone()
-            .map(|value| field_inherit_with(value, "authors", || inherit()?.authors()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        build: targets::normalize_build(original_package.build.as_ref(), package_root),
-        metabuild: original_package.metabuild.clone(),
-        default_target: original_package.default_target.clone(),
-        forced_target: original_package.forced_target.clone(),
-        links: original_package.links.clone(),
-        exclude: original_package
-            .exclude
-            .clone()
-            .map(|value| field_inherit_with(value, "exclude", || inherit()?.exclude()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        include: original_package
-            .include
-            .clone()
-            .map(|value| field_inherit_with(value, "include", || inherit()?.include()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        publish: original_package
-            .publish
-            .clone()
-            .map(|value| field_inherit_with(value, "publish", || inherit()?.publish()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        workspace: original_package.workspace.clone(),
-        im_a_teapot: original_package.im_a_teapot.clone(),
-        autolib: Some(false),
-        autobins: Some(false),
-        autoexamples: Some(false),
-        autotests: Some(false),
-        autobenches: Some(false),
-        default_run: original_package.default_run.clone(),
-        description: original_package
-            .description
-            .clone()
-            .map(|value| field_inherit_with(value, "description", || inherit()?.description()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        homepage: original_package
-            .homepage
-            .clone()
-            .map(|value| field_inherit_with(value, "homepage", || inherit()?.homepage()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        documentation: original_package
-            .documentation
-            .clone()
-            .map(|value| field_inherit_with(value, "documentation", || inherit()?.documentation()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        readme: normalize_package_readme(
-            package_root,
-            original_package
-                .readme
-                .clone()
-                .map(|value| {
-                    field_inherit_with(value, "readme", || inherit()?.readme(package_root))
-                })
-                .transpose()?
-                .as_ref(),
-        )
-        .map(|s| manifest::InheritableField::Value(StringOrBool::String(s)))
-        .or(Some(manifest::InheritableField::Value(StringOrBool::Bool(
-            false,
-        )))),
-        keywords: original_package
-            .keywords
-            .clone()
-            .map(|value| field_inherit_with(value, "keywords", || inherit()?.keywords()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        categories: original_package
-            .categories
-            .clone()
-            .map(|value| field_inherit_with(value, "categories", || inherit()?.categories()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        license: original_package
-            .license
-            .clone()
-            .map(|value| field_inherit_with(value, "license", || inherit()?.license()))
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        license_file: original_package
-            .license_file
-            .clone()
-            .map(|value| {
-                field_inherit_with(value, "license-file", || {
-                    inherit()?.license_file(package_root)
-                })
+            .or_else(|| {
+                if is_embedded {
+                    let file_stem = manifest_file
+                        .file_stem()
+                        .expect("file name enforced previously")
+                        .to_string_lossy();
+                    let name = embedded::sanitize_name(file_stem.as_ref());
+                    let name =
+                        manifest::PackageName::new(name).expect("sanitize made the name valid");
+                    Some(name)
+                } else {
+                    None
+                }
             })
-            .transpose()?
-            .map(manifest::InheritableField::Value),
-        repository: original_package
-            .repository
+            .ok_or_else(|| anyhow::format_err!("missing field `package.name`"))?,
+    );
+    let version = original_package
+        .version
+        .clone()
+        .map(|value| field_inherit_with(value, "version", || inherit()?.version()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let authors = original_package
+        .authors
+        .clone()
+        .map(|value| field_inherit_with(value, "authors", || inherit()?.authors()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let build = if is_embedded {
+        Some(TomlPackageBuild::Auto(false))
+    } else {
+        if let Some(TomlPackageBuild::MultipleScript(_)) = original_package.build {
+            features.require(Feature::multiple_build_scripts())?;
+        }
+        targets::normalize_build(original_package.build.as_ref(), package_root)?
+    };
+    let metabuild = original_package.metabuild.clone();
+    let default_target = original_package.default_target.clone();
+    let forced_target = original_package.forced_target.clone();
+    let links = original_package.links.clone();
+    let exclude = original_package
+        .exclude
+        .clone()
+        .map(|value| field_inherit_with(value, "exclude", || inherit()?.exclude()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let include = original_package
+        .include
+        .clone()
+        .map(|value| field_inherit_with(value, "include", || inherit()?.include()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let publish = original_package
+        .publish
+        .clone()
+        .map(|value| field_inherit_with(value, "publish", || inherit()?.publish()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let workspace = original_package.workspace.clone();
+    let im_a_teapot = original_package.im_a_teapot.clone();
+    let autolib = Some(false);
+    let autobins = Some(false);
+    let autoexamples = Some(false);
+    let autotests = Some(false);
+    let autobenches = Some(false);
+    let default_run = original_package.default_run.clone();
+    let description = original_package
+        .description
+        .clone()
+        .map(|value| field_inherit_with(value, "description", || inherit()?.description()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let homepage = original_package
+        .homepage
+        .clone()
+        .map(|value| field_inherit_with(value, "homepage", || inherit()?.homepage()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let documentation = original_package
+        .documentation
+        .clone()
+        .map(|value| field_inherit_with(value, "documentation", || inherit()?.documentation()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let readme = normalize_package_readme(
+        package_root,
+        original_package
+            .readme
             .clone()
-            .map(|value| field_inherit_with(value, "repository", || inherit()?.repository()))
+            .map(|value| field_inherit_with(value, "readme", || inherit()?.readme(package_root)))
             .transpose()?
-            .map(manifest::InheritableField::Value),
-        resolver: original_package.resolver.clone(),
-        metadata: original_package.metadata.clone(),
+            .as_ref(),
+    )
+    .map(|s| manifest::InheritableField::Value(StringOrBool::String(s)))
+    .or(Some(manifest::InheritableField::Value(StringOrBool::Bool(
+        false,
+    ))));
+    let keywords = original_package
+        .keywords
+        .clone()
+        .map(|value| field_inherit_with(value, "keywords", || inherit()?.keywords()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let categories = original_package
+        .categories
+        .clone()
+        .map(|value| field_inherit_with(value, "categories", || inherit()?.categories()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let license = original_package
+        .license
+        .clone()
+        .map(|value| field_inherit_with(value, "license", || inherit()?.license()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let license_file = original_package
+        .license_file
+        .clone()
+        .map(|value| {
+            field_inherit_with(value, "license-file", || {
+                inherit()?.license_file(package_root)
+            })
+        })
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let repository = original_package
+        .repository
+        .clone()
+        .map(|value| field_inherit_with(value, "repository", || inherit()?.repository()))
+        .transpose()?
+        .map(manifest::InheritableField::Value);
+    let resolver = original_package.resolver.clone();
+    let metadata = original_package.metadata.clone();
+
+    let normalized_package = manifest::TomlPackage {
+        edition,
+        rust_version,
+        name,
+        version,
+        authors,
+        build,
+        metabuild,
+        default_target,
+        forced_target,
+        links,
+        exclude,
+        include,
+        publish,
+        workspace,
+        im_a_teapot,
+        autolib,
+        autobins,
+        autoexamples,
+        autotests,
+        autobenches,
+        default_run,
+        description,
+        homepage,
+        documentation,
+        readme,
+        keywords,
+        categories,
+        license,
+        license_file,
+        repository,
+        resolver,
+        metadata,
         _invalid_cargo_features: Default::default(),
     };
 
@@ -692,7 +847,7 @@ fn normalize_package_readme(
     }
 }
 
-const DEFAULT_README_FILES: [&str; 3] = ["README.md", "README.txt", "README"];
+pub const DEFAULT_README_FILES: [&str; 3] = ["README.md", "README.txt", "README"];
 
 /// Checks if a file with any of the default README file names exists in the package root.
 /// If so, returns a `String` representing that name.
@@ -723,7 +878,7 @@ fn normalize_dependencies<'a>(
     edition: Edition,
     features: &Features,
     orig_deps: Option<&BTreeMap<manifest::PackageName, manifest::InheritableDependency>>,
-    kind: Option<DepKind>,
+    kind: DepKind,
     inherit: &dyn Fn() -> CargoResult<&'a InheritableFields>,
     workspace_root: &dyn Fn() -> CargoResult<&'a Path>,
     package_root: &Path,
@@ -756,27 +911,27 @@ fn normalize_dependencies<'a>(
             if d.public.is_some() {
                 let with_public_feature = features.require(Feature::public_dependency()).is_ok();
                 let with_z_public = gctx.cli_unstable().public_dependency;
-                if matches!(kind, None) {
-                    if !with_public_feature && !with_z_public {
-                        d.public = None;
-                        warnings.push(format!(
-                            "ignoring `public` on dependency {name_in_toml}, pass `-Zpublic-dependency` to enable support for it"
-                        ))
+                match kind {
+                    DepKind::Normal => {
+                        if !with_public_feature && !with_z_public {
+                            d.public = None;
+                            warnings.push(format!(
+                                "ignoring `public` on dependency {name_in_toml}, pass `-Zpublic-dependency` to enable support for it"
+                            ));
+                        }
                     }
-                } else {
-                    let kind_name = match kind {
-                        Some(k) => k.kind_table(),
-                        None => "dependencies",
-                    };
-                    let hint = format!(
-                        "'public' specifier can only be used on regular dependencies, not {kind_name}",
-                    );
-                    if with_public_feature || with_z_public {
-                        bail!(hint)
-                    } else {
-                        // If public feature isn't enabled in nightly, we instead warn that.
-                        warnings.push(hint);
-                        d.public = None;
+                    DepKind::Development | DepKind::Build => {
+                        let kind_name = kind.kind_table();
+                        let hint = format!(
+                            "'public' specifier can only be used on regular dependencies, not {kind_name}",
+                        );
+                        if with_public_feature || with_z_public {
+                            bail!(hint)
+                        } else {
+                            // If public feature isn't enabled in nightly, we instead warn that.
+                            warnings.push(hint);
+                            d.public = None;
+                        }
                     }
                 }
             }
@@ -817,7 +972,7 @@ fn load_inheritable_fields(
     match workspace_config {
         WorkspaceConfig::Root(root) => Ok(root.inheritable().clone()),
         WorkspaceConfig::Member {
-            root: Some(ref path_to_root),
+            root: Some(path_to_root),
         } => {
             let path = normalized_path
                 .parent()
@@ -845,17 +1000,15 @@ fn inheritable_from_path(
 
     // Let the borrow exit scope so that it can be picked up if there is a need to
     // read a manifest
-    if let Some(ws_root) = gctx.ws_roots.borrow().get(workspace_path_root) {
+    if let Some(ws_root) = gctx.ws_roots().get(workspace_path_root) {
         return Ok(ws_root.inheritable().clone());
     };
 
-    let source_id = SourceId::for_path(workspace_path_root)?;
+    let source_id = SourceId::for_manifest_path(&workspace_path)?;
     let man = read_manifest(&workspace_path, source_id, gctx)?;
     match man.workspace_config() {
         WorkspaceConfig::Root(root) => {
-            gctx.ws_roots
-                .borrow_mut()
-                .insert(workspace_path, root.clone());
+            gctx.ws_roots().insert(workspace_path, root.clone());
             Ok(root.inheritable().clone())
         }
         _ => bail!(
@@ -869,7 +1022,7 @@ fn inheritable_from_path(
 macro_rules! package_field_getter {
     ( $(($key:literal, $field:ident -> $ret:ty),)* ) => (
         $(
-            #[doc = concat!("Gets the field `workspace.package", $key, "`.")]
+            #[doc = concat!("Gets the field `workspace.package.", $key, "`.")]
             fn $field(&self) -> CargoResult<$ret> {
                 let Some(val) = self.package.as_ref().and_then(|p| p.$field.as_ref()) else  {
                     bail!("`workspace.package.{}` was not defined", $key);
@@ -940,7 +1093,7 @@ impl InheritableFields {
         Ok(dep)
     }
 
-    /// Gets the field `workspace.lint`.
+    /// Gets the field `workspace.lints`.
     pub fn lints(&self) -> CargoResult<manifest::TomlLints> {
         let Some(val) = &self.lints else {
             bail!("`workspace.lints` was not defined");
@@ -994,11 +1147,13 @@ fn lints_inherit_with(
 ) -> CargoResult<manifest::TomlLints> {
     if lints.workspace {
         if !lints.lints.is_empty() {
-            anyhow::bail!("cannot override `workspace.lints` in `lints`, either remove the overrides or `lints.workspace = true` and manually specify the lints");
+            anyhow::bail!(
+                "cannot override `workspace.lints` in `lints`, either remove the overrides or `lints.workspace = true` and manually specify the lints"
+            );
         }
-        get_ws_inheritable().with_context(|| {
-            "error inheriting `lints` from workspace root manifest's `workspace.lints`"
-        })
+        get_ws_inheritable().with_context(
+            || "error inheriting `lints` from workspace root manifest's `workspace.lints`",
+        )
     } else {
         Ok(lints.lints)
     }
@@ -1114,19 +1269,19 @@ fn deprecated_ws_default_features(
 
 #[tracing::instrument(skip_all)]
 pub fn to_real_manifest(
-    contents: String,
-    document: toml_edit::ImDocument<String>,
+    contents: Option<String>,
+    document: Option<toml::Spanned<toml::de::DeTable<'static>>>,
     original_toml: manifest::TomlManifest,
     normalized_toml: manifest::TomlManifest,
     features: Features,
     workspace_config: WorkspaceConfig,
     source_id: SourceId,
     manifest_file: &Path,
+    is_embedded: bool,
     gctx: &GlobalContext,
     warnings: &mut Vec<String>,
     _errors: &mut Vec<String>,
 ) -> CargoResult<Manifest> {
-    let embedded = is_embedded(manifest_file);
     let package_root = manifest_file.parent().unwrap();
     if !package_root.is_dir() {
         bail!(
@@ -1135,18 +1290,15 @@ pub fn to_real_manifest(
         );
     };
 
-    let original_package = original_toml
-        .package()
-        .ok_or_else(|| anyhow::format_err!("no `package` section found"))?;
-
-    let package_name = &original_package.name;
-    if package_name.contains(':') {
-        features.require(Feature::open_namespaces())?;
-    }
-
     let normalized_package = normalized_toml
         .package()
         .expect("previously verified to have a `[package]`");
+    let package_name = normalized_package
+        .normalized_name()
+        .expect("previously normalized");
+    if package_name.contains(':') {
+        features.require(Feature::open_namespaces())?;
+    }
     let rust_version = normalized_package
         .normalized_rust_version()
         .expect("previously normalized")
@@ -1162,9 +1314,9 @@ pub fn to_real_manifest(
         if let Some(pkg_msrv) = &rust_version {
             if let Some(edition_msrv) = edition.first_version() {
                 let edition_msrv = RustVersion::try_from(edition_msrv).unwrap();
-                if !edition_msrv.is_compatible_with(pkg_msrv.as_partial()) {
+                if !edition_msrv.is_compatible_with(&pkg_msrv.to_partial()) {
                     bail!(
-                        "rust-version {} is older than first version ({}) required by \
+                        "rust-version {} is incompatible with the version ({}) required by \
                             the specified edition ({})",
                         pkg_msrv,
                         edition_msrv,
@@ -1182,7 +1334,7 @@ pub fn to_real_manifest(
                     e.first_version()
                         .map(|e| {
                             let e = RustVersion::try_from(e).unwrap();
-                            e.is_compatible_with(pkg_msrv.as_partial())
+                            e.is_compatible_with(&pkg_msrv.to_partial())
                         })
                         .unwrap_or_default()
                 })
@@ -1201,28 +1353,26 @@ pub fn to_real_manifest(
         // their MSRV.
         if msrv_edition != default_edition || rust_version.is_none() {
             let tip = if msrv_edition == latest_edition || rust_version.is_none() {
-                format!(" while the latest is {latest_edition}")
+                format!(" while the latest is `{latest_edition}`")
             } else {
                 format!(" while {msrv_edition} is compatible with `rust-version`")
             };
             warnings.push(format!(
-                "no edition set: defaulting to the {default_edition} edition{tip}",
+                "`package.edition` is unspecified, defaulting to `{default_edition}`{tip}"
             ));
         }
         default_edition
     };
-    // Add these lines if start a new unstable edition.
-    // ```
-    // if edition == Edition::Edition20xx {
-    //     features.require(Feature::edition20xx())?;
-    // }
-    // ```
     if !edition.is_stable() {
-        // Guard in case someone forgets to add .require()
-        return Err(util::errors::internal(format!(
-            "edition {} should be gated",
-            edition
-        )));
+        let version = normalized_package
+            .normalized_version()
+            .expect("previously normalized")
+            .map(|v| format!("@{v}"))
+            .unwrap_or_default();
+        let hint = rust_version
+            .as_ref()
+            .map(|rv| format!("help: {package_name}{version} requires rust {rv}"));
+        features.require_with_hint(Feature::unstable_editions(), hint.as_deref())?;
     }
 
     if original_toml.project.is_some() {
@@ -1237,6 +1387,106 @@ pub fn to_real_manifest(
 
     if normalized_package.metabuild.is_some() {
         features.require(Feature::metabuild())?;
+    }
+
+    if is_embedded {
+        let manifest::TomlManifest {
+            cargo_features: _,
+            package: _,
+            project: _,
+            badges: _,
+            features: _,
+            lib,
+            bin,
+            example,
+            test,
+            bench,
+            dependencies: _,
+            dev_dependencies: _,
+            dev_dependencies2: _,
+            build_dependencies,
+            build_dependencies2,
+            target: _,
+            lints: _,
+            hints: _,
+            workspace,
+            profile: _,
+            patch: _,
+            replace: _,
+            _unused_keys: _,
+        } = &original_toml;
+        let mut invalid_fields = vec![
+            ("`workspace`", workspace.is_some()),
+            ("`lib`", lib.is_some()),
+            ("`bin`", bin.is_some()),
+            ("`example`", example.is_some()),
+            ("`test`", test.is_some()),
+            ("`bench`", bench.is_some()),
+            ("`build-dependencies`", build_dependencies.is_some()),
+            ("`build_dependencies`", build_dependencies2.is_some()),
+        ];
+        if let Some(package) = original_toml.package() {
+            let manifest::TomlPackage {
+                edition: _,
+                rust_version: _,
+                name: _,
+                version: _,
+                authors: _,
+                build,
+                metabuild,
+                default_target: _,
+                forced_target: _,
+                links,
+                exclude: _,
+                include: _,
+                publish: _,
+                workspace,
+                im_a_teapot: _,
+                autolib,
+                autobins,
+                autoexamples,
+                autotests,
+                autobenches,
+                default_run,
+                description: _,
+                homepage: _,
+                documentation: _,
+                readme: _,
+                keywords: _,
+                categories: _,
+                license: _,
+                license_file: _,
+                repository: _,
+                resolver: _,
+                metadata: _,
+                _invalid_cargo_features: _,
+            } = package.as_ref();
+            invalid_fields.extend([
+                ("`package.workspace`", workspace.is_some()),
+                ("`package.build`", build.is_some()),
+                ("`package.metabuild`", metabuild.is_some()),
+                ("`package.links`", links.is_some()),
+                ("`package.autolib`", autolib.is_some()),
+                ("`package.autobins`", autobins.is_some()),
+                ("`package.autoexamples`", autoexamples.is_some()),
+                ("`package.autotests`", autotests.is_some()),
+                ("`package.autobenches`", autobenches.is_some()),
+                ("`package.default-run`", default_run.is_some()),
+            ]);
+        }
+        let invalid_fields = invalid_fields
+            .into_iter()
+            .filter_map(|(name, invalid)| invalid.then_some(name))
+            .collect::<Vec<_>>();
+        if !invalid_fields.is_empty() {
+            let fields = invalid_fields.join(", ");
+            let are = if invalid_fields.len() == 1 {
+                "is"
+            } else {
+                "are"
+            };
+            anyhow::bail!("{fields} {are} not allowed in embedded manifests")
+        }
     }
 
     let resolve_behavior = match (
@@ -1281,7 +1531,7 @@ pub fn to_real_manifest(
                 warnings.push(format!(
                     "file `{}` found to be present in multiple \
                  build targets:\n{}",
-                    target_path.display().to_string(),
+                    target_path.display(),
                     conflicts
                         .iter()
                         .map(|t| format!("  * `{}` target `{}`", t.kind().description(), t.name(),))
@@ -1292,7 +1542,9 @@ pub fn to_real_manifest(
 
     if let Some(links) = &normalized_package.links {
         if !targets.iter().any(|t| t.is_custom_build()) {
-            bail!("package specifies that it links to `{links}` but does not have a custom build script")
+            bail!(
+                "package specifies that it links to `{links}` but does not have a custom build script"
+            )
         }
     }
 
@@ -1342,7 +1594,7 @@ pub fn to_real_manifest(
         gctx,
         warnings,
         platform: None,
-        root: package_root,
+        file: manifest_file,
     };
     gather_dependencies(
         &mut manifest_ctx,
@@ -1407,6 +1659,8 @@ pub fn to_real_manifest(
             .unwrap_or(&default),
     )?;
 
+    let hints = normalized_toml.hints.clone();
+
     let metadata = ManifestMetadata {
         description: normalized_package
             .normalized_description()
@@ -1468,7 +1722,7 @@ pub fn to_real_manifest(
         .normalized_publish()
         .expect("previously normalized")
     {
-        Some(manifest::VecStringOrBool::VecString(ref vecstring)) => Some(vecstring.clone()),
+        Some(manifest::VecStringOrBool::VecString(vecstring)) => Some(vecstring.clone()),
         Some(manifest::VecStringOrBool::Bool(false)) => Some(vec![]),
         Some(manifest::VecStringOrBool::Bool(true)) => None,
         None => version.is_none().then_some(vec![]),
@@ -1479,7 +1733,7 @@ pub fn to_real_manifest(
     }
 
     let pkgid = PackageId::new(
-        normalized_package.name.as_str().into(),
+        package_name.as_str().into(),
         version
             .cloned()
             .unwrap_or_else(|| semver::Version::new(0, 0, 0)),
@@ -1496,7 +1750,7 @@ pub fn to_real_manifest(
                 .iter()
                 .map(|(k, v)| {
                     (
-                        InternedString::new(k),
+                        k.to_string().into(),
                         v.iter().map(InternedString::from).collect(),
                     )
                 })
@@ -1504,15 +1758,15 @@ pub fn to_real_manifest(
             normalized_package.links.as_deref(),
             rust_version.clone(),
         );
-        // editon2024 stops exposing implicit features, which will strip weak optional dependencies from `dependencies`,
+        // edition2024 stops exposing implicit features, which will strip weak optional dependencies from `dependencies`,
         // need to check whether `dep_name` is stripped as unused dependency
         if let Err(ref err) = summary {
             if let Some(missing_dep) = err.downcast_ref::<MissingDependencyError>() {
                 missing_dep_diagnostic(
                     missing_dep,
                     &original_toml,
-                    &document,
-                    &contents,
+                    document.as_ref(),
+                    contents.as_deref(),
                     manifest_file,
                     gctx,
                 )?;
@@ -1523,8 +1777,8 @@ pub fn to_real_manifest(
 
     if summary.features().contains_key("default-features") {
         warnings.push(
-            "`default-features = [\"..\"]` was found in [features]. \
-                 Did you mean to use `default = [\"..\"]`?"
+            "`[features]` defines a feature named `default-features`
+note: only a feature named `default` will be enabled by default"
                 .to_string(),
         )
     }
@@ -1535,8 +1789,12 @@ pub fn to_real_manifest(
             .filter(|t| t.is_bin())
             .any(|t| t.name() == run)
         {
-            let suggestion =
-                util::closest_msg(run, targets.iter().filter(|t| t.is_bin()), |t| t.name());
+            let suggestion = util::closest_msg(
+                run,
+                targets.iter().filter(|t| t.is_bin()),
+                |t| t.name(),
+                "target",
+            );
             bail!("default-run target `{}` not found{}", run, suggestion);
         }
     }
@@ -1544,13 +1802,13 @@ pub fn to_real_manifest(
     let default_kind = normalized_package
         .default_target
         .as_ref()
-        .map(|t| CompileTarget::new(&*t))
+        .map(|t| CompileTarget::new(&*t, gctx.cli_unstable().json_target_spec))
         .transpose()?
         .map(CompileKind::Target);
     let forced_kind = normalized_package
         .forced_target
         .as_ref()
-        .map(|t| CompileTarget::new(&*t))
+        .map(|t| CompileTarget::new(&*t, gctx.cli_unstable().json_target_spec))
         .transpose()?
         .map(CompileKind::Target);
     let include = normalized_package
@@ -1569,9 +1827,9 @@ pub fn to_real_manifest(
     let default_run = normalized_package.default_run.clone();
     let metabuild = normalized_package.metabuild.clone().map(|sov| sov.0);
     let manifest = Manifest::new(
-        Rc::new(contents),
-        Rc::new(document),
-        Rc::new(original_toml),
+        contents.map(Rc::new),
+        document.map(Rc::new),
+        Some(Rc::new(original_toml)),
         Rc::new(normalized_toml),
         summary,
         default_kind,
@@ -1594,7 +1852,8 @@ pub fn to_real_manifest(
         metabuild,
         resolve_behavior,
         rustflags,
-        embedded,
+        hints,
+        is_embedded,
     );
     if manifest
         .normalized_toml()
@@ -1619,7 +1878,9 @@ pub fn to_real_manifest(
                 .to_owned(),
         );
     }
-    warn_on_unused(&manifest.original_toml()._unused_keys, warnings);
+    if let Some(original_toml) = manifest.original_toml() {
+        warn_on_unused(&original_toml._unused_keys, warnings);
+    }
 
     manifest.feature_gate()?;
 
@@ -1629,15 +1890,13 @@ pub fn to_real_manifest(
 fn missing_dep_diagnostic(
     missing_dep: &MissingDependencyError,
     orig_toml: &TomlManifest,
-    document: &ImDocument<String>,
-    contents: &str,
+    document: Option<&toml::Spanned<toml::de::DeTable<'static>>>,
+    contents: Option<&str>,
     manifest_file: &Path,
     gctx: &GlobalContext,
 ) -> CargoResult<()> {
     let dep_name = missing_dep.dep_name;
     let manifest_path = rel_cwd_manifest_path(manifest_file, gctx);
-    let feature_value_span =
-        get_span(&document, &["features", missing_dep.feature.as_str()], true).unwrap();
 
     let title = format!(
         "feature `{}` includes `{}`, but `{}` is not a dependency",
@@ -1648,66 +1907,78 @@ fn missing_dep_diagnostic(
         "`{}` is an unused optional dependency since no feature enables it",
         &dep_name
     );
-    let message = Level::Error.title(&title);
-    let snippet = Snippet::source(&contents)
-        .origin(&manifest_path)
-        .fold(true)
-        .annotation(Level::Error.span(feature_value_span.start..feature_value_span.end));
-    let message = if missing_dep.weak_optional {
-        let mut orig_deps = vec![
-            (
-                orig_toml.dependencies.as_ref(),
-                vec![DepKind::Normal.kind_table()],
-            ),
-            (
-                orig_toml.build_dependencies.as_ref(),
-                vec![DepKind::Build.kind_table()],
-            ),
-        ];
-        for (name, platform) in orig_toml.target.iter().flatten() {
-            orig_deps.push((
-                platform.dependencies.as_ref(),
-                vec!["target", name, DepKind::Normal.kind_table()],
-            ));
-            orig_deps.push((
-                platform.build_dependencies.as_ref(),
-                vec!["target", name, DepKind::Normal.kind_table()],
-            ));
-        }
+    let group = Group::with_title(Level::ERROR.primary_title(&title));
+    let group =
+        if let Some(contents) = contents
+            && let Some(document) = document
+        {
+            let feature_span =
+                get_key_value_span(&document, &["features", missing_dep.feature.as_str()]).unwrap();
 
-        if let Some((_, toml_path)) = orig_deps.iter().find(|(deps, _)| {
-            if let Some(deps) = deps {
-                deps.keys().any(|p| *p.as_str() == *dep_name)
+            let snippet = Snippet::source(contents)
+                .path(manifest_path)
+                .annotation(AnnotationKind::Primary.span(feature_span.value));
+
+            if missing_dep.weak_optional {
+                let mut orig_deps = vec![
+                    (
+                        orig_toml.dependencies.as_ref(),
+                        vec![DepKind::Normal.kind_table()],
+                    ),
+                    (
+                        orig_toml.build_dependencies.as_ref(),
+                        vec![DepKind::Build.kind_table()],
+                    ),
+                ];
+                for (name, platform) in orig_toml.target.iter().flatten() {
+                    orig_deps.push((
+                        platform.dependencies.as_ref(),
+                        vec!["target", name, DepKind::Normal.kind_table()],
+                    ));
+                    orig_deps.push((
+                        platform.build_dependencies.as_ref(),
+                        vec!["target", name, DepKind::Normal.kind_table()],
+                    ));
+                }
+
+                if let Some((_, toml_path)) = orig_deps.iter().find(|(deps, _)| {
+                    if let Some(deps) = deps {
+                        deps.keys().any(|p| *p.as_str() == *dep_name)
+                    } else {
+                        false
+                    }
+                }) {
+                    let toml_path = toml_path
+                        .iter()
+                        .map(|s| *s)
+                        .chain(std::iter::once(dep_name.as_str()))
+                        .collect::<Vec<_>>();
+                    let dep_span = get_key_value_span(&document, &toml_path).unwrap();
+
+                    group
+                        .element(snippet.annotation(
+                            AnnotationKind::Context.span(dep_span.key).label(info_label),
+                        ))
+                        .element(Level::HELP.message(help))
+                } else {
+                    group.element(snippet)
+                }
             } else {
-                false
+                group.element(snippet)
             }
-        }) {
-            let toml_path = toml_path
-                .iter()
-                .map(|s| *s)
-                .chain(std::iter::once(dep_name.as_str()))
-                .collect::<Vec<_>>();
-            let dep_span = get_span(&document, &toml_path, false).unwrap();
-
-            message
-                .snippet(snippet.annotation(Level::Warning.span(dep_span).label(&info_label)))
-                .footer(Level::Help.title(&help))
         } else {
-            message.snippet(snippet)
-        }
-    } else {
-        message.snippet(snippet)
-    };
+            group
+        };
 
-    if let Err(err) = gctx.shell().print_message(message) {
+    if let Err(err) = gctx.shell().print_report(&[group], true) {
         return Err(err.into());
     }
     Err(AlreadyPrintedError::new(anyhow!("").into()).into())
 }
 
 fn to_virtual_manifest(
-    contents: String,
-    document: toml_edit::ImDocument<String>,
+    contents: Option<String>,
+    document: Option<toml::Spanned<toml::de::DeTable<'static>>>,
     original_toml: manifest::TomlManifest,
     normalized_toml: manifest::TomlManifest,
     features: Features,
@@ -1718,8 +1989,6 @@ fn to_virtual_manifest(
     warnings: &mut Vec<String>,
     _errors: &mut Vec<String>,
 ) -> CargoResult<VirtualManifest> {
-    let root = manifest_file.parent().unwrap();
-
     let mut deps = Vec::new();
     let (replace, patch) = {
         let mut manifest_ctx = ManifestContext {
@@ -1728,7 +1997,7 @@ fn to_virtual_manifest(
             gctx,
             warnings,
             platform: None,
-            root,
+            file: manifest_file,
         };
         (
             replace(&normalized_toml, &mut manifest_ctx)?,
@@ -1748,9 +2017,9 @@ fn to_virtual_manifest(
         bail!("virtual manifests must be configured with [workspace]");
     }
     let manifest = VirtualManifest::new(
-        Rc::new(contents),
-        Rc::new(document),
-        Rc::new(original_toml),
+        contents.map(Rc::new),
+        document.map(Rc::new),
+        Some(Rc::new(original_toml)),
         Rc::new(normalized_toml),
         replace,
         patch,
@@ -1759,7 +2028,9 @@ fn to_virtual_manifest(
         resolve_behavior,
     );
 
-    warn_on_unused(&manifest.original_toml()._unused_keys, warnings);
+    if let Some(original_toml) = manifest.original_toml() {
+        warn_on_unused(&original_toml._unused_keys, warnings);
+    }
 
     Ok(manifest)
 }
@@ -1781,7 +2052,7 @@ fn validate_dependencies(
             None => "dependencies",
         };
         let table_in_toml = if let Some(platform) = platform {
-            format!("target.{}.{kind_name}", platform.to_string())
+            format!("target.{platform}.{kind_name}")
         } else {
             kind_name.to_string()
         };
@@ -1796,7 +2067,7 @@ struct ManifestContext<'a, 'b> {
     gctx: &'b GlobalContext,
     warnings: &'a mut Vec<String>,
     platform: Option<Platform>,
-    root: &'a Path,
+    file: &'a Path,
 }
 
 #[tracing::instrument(skip_all)]
@@ -1866,9 +2137,9 @@ fn replace(
 }
 
 fn patch(
-    me: &manifest::TomlManifest,
+    me: &TomlManifest,
     manifest_ctx: &mut ManifestContext<'_, '_>,
-) -> CargoResult<HashMap<Url, Vec<Dependency>>> {
+) -> CargoResult<HashMap<Url, Vec<Patch>>> {
     let mut patch = HashMap::new();
     for (toml_url, deps) in me.patch.iter().flatten() {
         let url = match &toml_url[..] {
@@ -1899,7 +2170,10 @@ fn patch(
                         dep.unused_keys(),
                         &mut manifest_ctx.warnings,
                     );
-                    dep_to_dependency(dep, name, manifest_ctx, None)
+
+                    let dep = dep_to_dependency(dep, name, manifest_ctx, None)?;
+                    let loc = PatchLocation::Manifest(manifest_ctx.file.to_path_buf());
+                    Ok(Patch { dep, loc })
                 })
                 .collect::<CargoResult<Vec<_>>>()?,
         );
@@ -1907,59 +2181,40 @@ fn patch(
     Ok(patch)
 }
 
-pub(crate) fn to_dependency<P: ResolveToPath + Clone>(
-    dep: &manifest::TomlDependency<P>,
+/// Transforms a `patch` entry from Cargo config to a [`Dependency`].
+pub(crate) fn config_patch_to_dependency<P: ResolveToPath + Clone>(
+    config_patch: &manifest::TomlDependency<P>,
     name: &str,
     source_id: SourceId,
     gctx: &GlobalContext,
     warnings: &mut Vec<String>,
-    platform: Option<Platform>,
-    root: &Path,
-    kind: Option<DepKind>,
 ) -> CargoResult<Dependency> {
-    dep_to_dependency(
-        dep,
-        name,
-        &mut ManifestContext {
-            deps: &mut Vec::new(),
-            source_id,
-            gctx,
-            warnings,
-            platform,
-            root,
-        },
-        kind,
-    )
+    let manifest_ctx = &mut ManifestContext {
+        deps: &mut Vec::new(),
+        source_id,
+        gctx,
+        warnings,
+        platform: None,
+        // config path doesn't have manifest file path, and doesn't use it.
+        file: Path::new("unused"),
+    };
+    dep_to_dependency(config_patch, name, manifest_ctx, None)
 }
 
 fn dep_to_dependency<P: ResolveToPath + Clone>(
     orig: &manifest::TomlDependency<P>,
-    name: &str,
-    manifest_ctx: &mut ManifestContext<'_, '_>,
-    kind: Option<DepKind>,
-) -> CargoResult<Dependency> {
-    match *orig {
-        manifest::TomlDependency::Simple(ref version) => detailed_dep_to_dependency(
-            &manifest::TomlDetailedDependency::<P> {
-                version: Some(version.clone()),
-                ..Default::default()
-            },
-            name,
-            manifest_ctx,
-            kind,
-        ),
-        manifest::TomlDependency::Detailed(ref details) => {
-            detailed_dep_to_dependency(details, name, manifest_ctx, kind)
-        }
-    }
-}
-
-fn detailed_dep_to_dependency<P: ResolveToPath + Clone>(
-    orig: &manifest::TomlDetailedDependency<P>,
     name_in_toml: &str,
     manifest_ctx: &mut ManifestContext<'_, '_>,
     kind: Option<DepKind>,
 ) -> CargoResult<Dependency> {
+    let orig = match orig {
+        manifest::TomlDependency::Simple(version) => &manifest::TomlDetailedDependency::<P> {
+            version: Some(version.clone()),
+            ..Default::default()
+        },
+        manifest::TomlDependency::Detailed(details) => details,
+    };
+
     if orig.version.is_none() && orig.path.is_none() && orig.git.is_none() {
         anyhow::bail!(
             "dependency ({name_in_toml}) specified without \
@@ -2066,7 +2321,12 @@ fn detailed_dep_to_dependency<P: ResolveToPath + Clone>(
         orig.target.as_deref(),
     ) {
         if manifest_ctx.gctx.cli_unstable().bindeps {
-            let artifact = Artifact::parse(&artifact.0, is_lib, target)?;
+            let artifact = Artifact::parse(
+                &artifact.0,
+                is_lib,
+                target,
+                manifest_ctx.gctx.cli_unstable().json_target_spec,
+            )?;
             if dep.kind() != DepKind::Build
                 && artifact.target() == Some(ArtifactTarget::BuildDependencyAssumeTarget)
             {
@@ -2108,21 +2368,17 @@ fn to_dependency_source_id<P: ResolveToPath + Clone>(
         orig.registry.as_deref(),
         orig.registry_index.as_ref(),
     ) {
-        (Some(_git), _, Some(_registry), _) | (Some(_git), _, _, Some(_registry)) => bail!(
-            "dependency ({name_in_toml}) specification is ambiguous. \
-                 Only one of `git` or `registry` is allowed.",
-        ),
-        (_, _, Some(_registry), Some(_registry_index)) => bail!(
-            "dependency ({name_in_toml}) specification is ambiguous. \
-                 Only one of `registry` or `registry-index` is allowed.",
-        ),
-        (Some(_git), Some(_path), None, None) => {
+        (Some(_git), Some(_path), _, _) => {
             bail!(
                 "dependency ({name_in_toml}) specification is ambiguous. \
                      Only one of `git` or `path` is allowed.",
             );
         }
-        (Some(git), None, None, None) => {
+        (_, _, Some(_registry), Some(_registry_index)) => bail!(
+            "dependency ({name_in_toml}) specification is ambiguous. \
+                 Only one of `registry` or `registry-index` is allowed.",
+        ),
+        (Some(git), None, _, _) => {
             let n_details = [&orig.branch, &orig.tag, &orig.rev]
                 .iter()
                 .filter(|d| d.is_some())
@@ -2166,7 +2422,7 @@ fn to_dependency_source_id<P: ResolveToPath + Clone>(
             // always end up hashing to the same value no matter where it's
             // built from.
             if manifest_ctx.source_id.is_path() {
-                let path = manifest_ctx.root.join(path);
+                let path = manifest_ctx.file.parent().unwrap().join(path);
                 let path = paths::normalize_path(&path);
                 SourceId::for_path(&path)
             } else {
@@ -2268,7 +2524,7 @@ fn validate_profiles(
     Ok(())
 }
 
-/// Checks stytax validity and unstable feature gate for a given profile.
+/// Checks syntax validity and unstable feature gate for a given profile.
 pub fn validate_profile(
     root: &manifest::TomlProfile,
     name: &str,
@@ -2276,25 +2532,15 @@ pub fn validate_profile(
     features: &Features,
     warnings: &mut Vec<String>,
 ) -> CargoResult<()> {
-    validate_profile_layer(root, name, cli_unstable, features)?;
+    validate_profile_layer(root, cli_unstable, features)?;
     if let Some(ref profile) = root.build_override {
         validate_profile_override(profile, "build-override")?;
-        validate_profile_layer(
-            profile,
-            &format!("{name}.build-override"),
-            cli_unstable,
-            features,
-        )?;
+        validate_profile_layer(profile, cli_unstable, features)?;
     }
     if let Some(ref packages) = root.package {
-        for (override_name, profile) in packages {
+        for profile in packages.values() {
             validate_profile_override(profile, "package")?;
-            validate_profile_layer(
-                profile,
-                &format!("{name}.package.{override_name}"),
-                cli_unstable,
-                features,
-            )?;
+            validate_profile_layer(profile, cli_unstable, features)?;
         }
     }
 
@@ -2332,10 +2578,10 @@ pub fn validate_profile(
     }
 
     if let Some(panic) = &root.panic {
-        if panic != "unwind" && panic != "abort" {
+        if panic != "unwind" && panic != "abort" && panic != "immediate-abort" {
             bail!(
                 "`panic` setting of `{}` is not a valid setting, \
-                     must be `unwind` or `abort`",
+                     must be `unwind`, `abort`, or `immediate-abort`.",
                 panic
             );
         }
@@ -2359,25 +2605,16 @@ pub fn validate_profile(
 /// This is a shallow check, which is reused for the profile itself and any overrides.
 fn validate_profile_layer(
     profile: &manifest::TomlProfile,
-    name: &str,
     cli_unstable: &CliUnstable,
     features: &Features,
 ) -> CargoResult<()> {
-    if let Some(codegen_backend) = &profile.codegen_backend {
+    if profile.codegen_backend.is_some() {
         match (
             features.require(Feature::codegen_backend()),
             cli_unstable.codegen_backend,
         ) {
             (Err(e), false) => return Err(e),
             _ => {}
-        }
-
-        if codegen_backend.contains(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
-            bail!(
-                "`profile.{}.codegen-backend` setting of `{}` is not a valid backend name.",
-                name,
-                codegen_backend,
-            );
         }
     }
     if profile.rustflags.is_some() {
@@ -2393,6 +2630,15 @@ fn validate_profile_layer(
         match (
             features.require(Feature::trim_paths()),
             cli_unstable.trim_paths,
+        ) {
+            (Err(e), false) => return Err(e),
+            _ => {}
+        }
+    }
+    if profile.panic.as_deref() == Some("immediate-abort") {
+        match (
+            features.require(Feature::panic_immediate_abort()),
+            cli_unstable.panic_immediate_abort,
         ) {
             (Err(e), false) => return Err(e),
             _ => {}
@@ -2461,10 +2707,8 @@ supported tools: {}",
                 for config_name in config.keys() {
                     // manually report unused manifest key warning since we collect all the "extra"
                     // keys and values inside the config table
-                    //
-                    // except for `rust.unexpected_cfgs.check-cfg` which is used by rustc/rustdoc
-                    if !(tool == "rust" && name == "unexpected_cfgs" && config_name == "check-cfg")
-                    {
+                    let expected = EXPECTED_LINT_CONFIG.contains(&(tool, name, config_name));
+                    if !expected {
                         let message =
                             format!("unused manifest key: `lints.{tool}.{name}.{config_name}`");
                         warnings.push(message);
@@ -2476,6 +2720,11 @@ supported tools: {}",
 
     Ok(())
 }
+
+static EXPECTED_LINT_CONFIG: &[(&str, &str, &str)] = &[
+    // forwarded to rustc/rustdoc
+    ("rust", "unexpected_cfgs", "check-cfg"),
+];
 
 fn warn_for_cargo_lint_feature(gctx: &GlobalContext, warnings: &mut Vec<String>) {
     use std::fmt::Write as _;
@@ -2565,8 +2814,38 @@ fn lints_to_rustflags(lints: &manifest::TomlLints) -> CargoResult<Vec<String>> {
     Ok(rustflags)
 }
 
-fn emit_diagnostic(
-    e: toml_edit::de::Error,
+fn emit_frontmatter_diagnostic(
+    e: crate::util::frontmatter::FrontmatterError,
+    contents: &str,
+    manifest_file: &Path,
+    gctx: &GlobalContext,
+) -> anyhow::Error {
+    let primary_span = e.primary_span();
+
+    // Get the path to the manifest, relative to the cwd
+    let manifest_path = diff_paths(manifest_file, gctx.cwd())
+        .unwrap_or_else(|| manifest_file.to_path_buf())
+        .display()
+        .to_string();
+    let group = Group::with_title(Level::ERROR.primary_title(e.message())).element(
+        Snippet::source(contents)
+            .path(manifest_path)
+            .annotation(AnnotationKind::Primary.span(primary_span))
+            .annotations(
+                e.visible_spans()
+                    .iter()
+                    .map(|s| AnnotationKind::Visible.span(s.clone())),
+            ),
+    );
+
+    if let Err(err) = gctx.shell().print_report(&[group], true) {
+        return err.into();
+    }
+    return AlreadyPrintedError::new(e.into()).into();
+}
+
+fn emit_toml_diagnostic(
+    e: toml::de::Error,
     contents: &str,
     manifest_file: &Path,
     gctx: &GlobalContext,
@@ -2580,13 +2859,13 @@ fn emit_diagnostic(
         .unwrap_or_else(|| manifest_file.to_path_buf())
         .display()
         .to_string();
-    let message = Level::Error.title(e.message()).snippet(
+    let group = Group::with_title(Level::ERROR.primary_title(e.message())).element(
         Snippet::source(contents)
-            .origin(&manifest_path)
-            .fold(true)
-            .annotation(Level::Error.span(span)),
+            .path(manifest_path)
+            .annotation(AnnotationKind::Primary.span(span)),
     );
-    if let Err(err) = gctx.shell().print_message(message) {
+
+    if let Err(err) = gctx.shell().print_report(&[group], true) {
         return err.into();
     }
     return AlreadyPrintedError::new(e.into()).into();
@@ -2604,7 +2883,9 @@ fn deprecated_underscore<T>(
 ) -> CargoResult<()> {
     let old_path = new_path.replace("-", "_");
     if old.is_some() && Edition::Edition2024 <= edition {
-        anyhow::bail!("`{old_path}` is unsupported as of the 2024 edition; instead use `{new_path}`\n(in the `{name}` {kind})");
+        anyhow::bail!(
+            "`{old_path}` is unsupported as of the 2024 edition; instead use `{new_path}`\n(in the `{name}` {kind})"
+        );
     } else if old.is_some() && new.is_some() {
         warnings.push(format!(
             "`{old_path}` is redundant with `{new_path}`, preferring `{new_path}` in the `{name}` {kind}"
@@ -2618,11 +2899,18 @@ fn deprecated_underscore<T>(
 }
 
 fn warn_on_unused(unused: &BTreeSet<String>, warnings: &mut Vec<String>) {
+    use std::fmt::Write as _;
+
     for key in unused {
-        warnings.push(format!("unused manifest key: {}", key));
-        if key == "profiles.debug" {
-            warnings.push("use `[profile.dev]` to configure debug builds".to_string());
+        let mut message = format!("unused manifest key: {}", key);
+        if TOP_LEVEL_CONFIG_KEYS.iter().any(|c| c == key) {
+            write!(
+                &mut message,
+                "\nhelp: {key} is a valid .cargo/config.toml key"
+            )
+            .unwrap();
         }
+        warnings.push(message);
     }
 }
 
@@ -2660,14 +2948,15 @@ pub fn prepare_for_publish(
     let mut errors = Default::default();
     let gctx = ws.gctx();
     let manifest = to_real_manifest(
-        contents.to_owned(),
-        document.clone(),
+        contents.map(|c| c.to_owned()),
+        document.cloned(),
         original_toml,
         normalized_toml,
         features,
         workspace_config,
         source_id,
         me.manifest_path(),
+        me.manifest().is_embedded(),
         gctx,
         &mut warnings,
         &mut errors,
@@ -2698,24 +2987,32 @@ fn prepare_toml_for_publish(
 
     let mut package = me.package().unwrap().clone();
     package.workspace = None;
-    if let Some(StringOrBool::String(path)) = &package.build {
-        let path = Path::new(path).to_path_buf();
-        let included = packaged_files.map(|i| i.contains(&path)).unwrap_or(true);
-        let build = if included {
-            let path = path
-                .into_os_string()
-                .into_string()
-                .map_err(|_err| anyhow::format_err!("non-UTF8 `package.build`"))?;
-            let path = normalize_path_string_sep(path);
-            StringOrBool::String(path)
-        } else {
-            ws.gctx().shell().warn(format!(
-                "ignoring `package.build` as `{}` is not included in the published package",
-                path.display()
-            ))?;
-            StringOrBool::Bool(false)
-        };
-        package.build = Some(build);
+    // Validates if build script file is included in package. If not, warn and ignore.
+    if let Some(custom_build_scripts) = package.normalized_build().expect("previously normalized") {
+        let mut included_scripts = Vec::new();
+        for script in custom_build_scripts {
+            let path = Path::new(script).to_path_buf();
+            let included = packaged_files.map(|i| i.contains(&path)).unwrap_or(true);
+            if included {
+                let path = path
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_err| anyhow::format_err!("non-UTF8 `package.build`"))?;
+                let path = normalize_path_string_sep(path);
+                included_scripts.push(path);
+            } else {
+                ws.gctx().shell().warn(format!(
+                    "ignoring `package.build` entry `{}` as it is not included in the published package",
+                    path.display()
+                ))?;
+            }
+        }
+
+        package.build = Some(match included_scripts.len() {
+            0 => TomlPackageBuild::Auto(false),
+            1 => TomlPackageBuild::SingleScript(included_scripts[0].clone()),
+            _ => TomlPackageBuild::MultipleScript(included_scripts),
+        });
     }
     let current_resolver = package
         .resolver
@@ -2863,6 +3160,7 @@ fn prepare_toml_for_publish(
             None => None,
         },
         lints: me.lints.clone(),
+        hints: me.hints.clone(),
         workspace: None,
         profile: me.profile.clone(),
         patch: None,
@@ -2903,7 +3201,7 @@ fn prepare_toml_for_publish(
 
         features.values_mut().for_each(|feature_deps| {
             feature_deps.retain(|feature_dep| {
-                let feature_value = FeatureValue::new(InternedString::new(feature_dep));
+                let feature_value = FeatureValue::new(feature_dep.into());
                 match feature_value {
                     FeatureValue::Dep { dep_name } | FeatureValue::DepFeature { dep_name, .. } => {
                         let k = &manifest::PackageName::new(dep_name.to_string()).unwrap();

@@ -12,9 +12,8 @@ mod yank;
 
 use std::collections::HashSet;
 use std::str;
-use std::task::Poll;
 
-use anyhow::{bail, format_err, Context as _};
+use anyhow::{Context as _, bail, format_err};
 use cargo_credential::{Operation, Secret};
 use crates_io::Registry;
 use url::Url;
@@ -26,15 +25,15 @@ use crate::util::auth;
 use crate::util::cache_lock::CacheLockMode;
 use crate::util::context::{GlobalContext, PathAndArgs};
 use crate::util::errors::CargoResult;
-use crate::util::network::http::http_handle;
+use crate::util::network::http_async;
 
 pub use self::info::info;
 pub use self::login::registry_login;
 pub use self::logout::registry_logout;
-pub use self::owner::modify_owners;
 pub use self::owner::OwnersOptions;
-pub use self::publish::publish;
+pub use self::owner::modify_owners;
 pub use self::publish::PublishOpts;
+pub use self::publish::publish;
 pub use self::search::search;
 pub use self::yank::yank;
 
@@ -127,7 +126,7 @@ fn registry<'gctx>(
     reg_or_index: Option<&RegistryOrIndex>,
     force_update: bool,
     token_required: Option<Operation<'_>>,
-) -> CargoResult<(Registry, RegistrySource<'gctx>)> {
+) -> CargoResult<(Registry<RegistryClient<'gctx>>, RegistrySource<'gctx>)> {
     let is_index = reg_or_index.map(|v| v.is_index()).unwrap_or_default();
     if is_index && token_required.is_some() && token_from_cmdline.is_none() {
         bail!("command-line argument --index requires --token to be specified");
@@ -136,22 +135,16 @@ fn registry<'gctx>(
         auth::cache_token_from_commandline(gctx, &source_ids.original, token);
     }
 
-    let mut src = RegistrySource::remote(source_ids.replacement, &HashSet::new(), gctx)?;
+    let src = RegistrySource::remote(source_ids.replacement, &HashSet::new(), gctx)?;
     let cfg = {
         let _lock = gctx.acquire_package_cache_lock(CacheLockMode::DownloadExclusive)?;
         // Only update the index if `force_update` is set.
         if force_update {
             src.invalidate_cache()
         }
-        let cfg = loop {
-            match src.config()? {
-                Poll::Pending => src
-                    .block_until_ready()
-                    .with_context(|| format!("failed to update {}", source_ids.replacement))?,
-                Poll::Ready(cfg) => break cfg,
-            }
-        };
-        cfg.expect("remote registries must have config")
+        crate::util::block_on(src.config())
+            .with_context(|| format!("failed to update {}", source_ids.replacement))?
+            .expect("remote registries must have config")
     };
     let api_host = cfg
         .api
@@ -169,7 +162,7 @@ fn registry<'gctx>(
     } else {
         None
     };
-    let handle = http_handle(gctx)?;
+    let handle = RegistryClient(gctx.http_async()?);
     Ok((
         Registry::new_handle(api_host, token, handle, cfg.auth_required),
         src,
@@ -367,5 +360,15 @@ pub(crate) fn infer_registry(pkgs: &[&Package]) -> CargoResult<Option<RegistryOr
         } else {
             bail!("--registry is required because not all `package.publish` settings agree",);
         }
+    }
+}
+
+struct RegistryClient<'gctx>(&'gctx http_async::Client);
+
+impl<'gctx> crates_io::HttpClient for RegistryClient<'gctx> {
+    type Error = http_async::Error;
+
+    fn request(&self, req: http::Request<Vec<u8>>) -> Result<http::Response<Vec<u8>>, Self::Error> {
+        self.0.request_blocking(req)
     }
 }

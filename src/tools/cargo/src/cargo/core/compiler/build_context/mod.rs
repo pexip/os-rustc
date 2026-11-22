@@ -1,20 +1,26 @@
 //! [`BuildContext`] is a (mostly) static information about a build task.
 
-use crate::core::compiler::unit_graph::UnitGraph;
-use crate::core::compiler::{BuildConfig, CompileKind, Unit};
-use crate::core::profiles::Profiles;
 use crate::core::PackageSet;
 use crate::core::Workspace;
+use crate::core::compiler::BuildConfig;
+use crate::core::compiler::CompileKind;
+use crate::core::compiler::Unit;
+use crate::core::compiler::UnitIndex;
+use crate::core::compiler::unit_graph::UnitGraph;
+use crate::core::dependency::DepKind;
+use crate::core::profiles::Profiles;
+use crate::util::Rustc;
 use crate::util::context::GlobalContext;
 use crate::util::errors::CargoResult;
 use crate::util::interning::InternedString;
-use crate::util::Rustc;
+use crate::util::logger::BuildLogger;
 use std::collections::{HashMap, HashSet};
 
 mod target_info;
-pub use self::target_info::{
-    FileFlavor, FileType, RustDocFingerprint, RustcTargetData, TargetInfo,
-};
+pub use self::target_info::FileFlavor;
+pub use self::target_info::FileType;
+pub use self::target_info::RustcTargetData;
+pub use self::target_info::TargetInfo;
 
 /// The build context, containing complete information needed for a build task
 /// before it gets started.
@@ -50,11 +56,17 @@ pub struct BuildContext<'a, 'gctx> {
     /// The cargo context.
     pub gctx: &'gctx GlobalContext,
 
+    /// Build logger for `-Zbuild-analysis`.
+    pub logger: Option<&'a BuildLogger>,
+
     /// This contains a collection of compiler flags presets.
     pub profiles: Profiles,
 
     /// Configuration information for a rustc build.
     pub build_config: &'a BuildConfig,
+
+    /// Associated [`DepKind`]s for root targets
+    pub selected_dep_kinds: DepKindSet,
 
     /// Extra compiler args for either `rustc` or `rustdoc`.
     pub extra_compiler_args: HashMap<Unit, Vec<String>>,
@@ -73,6 +85,9 @@ pub struct BuildContext<'a, 'gctx> {
     /// The dependency graph of units to compile.
     pub unit_graph: UnitGraph,
 
+    /// A map from unit to index.
+    pub unit_to_index: HashMap<Unit, UnitIndex>,
+
     /// Reverse-dependencies of documented units, used by the `rustdoc --scrape-examples` flag.
     pub scrape_units: Vec<Unit>,
 
@@ -83,13 +98,16 @@ pub struct BuildContext<'a, 'gctx> {
 impl<'a, 'gctx> BuildContext<'a, 'gctx> {
     pub fn new(
         ws: &'a Workspace<'gctx>,
+        logger: Option<&'a BuildLogger>,
         packages: PackageSet<'gctx>,
         build_config: &'a BuildConfig,
+        selected_dep_kinds: DepKindSet,
         profiles: Profiles,
         extra_compiler_args: HashMap<Unit, Vec<String>>,
         target_data: RustcTargetData<'gctx>,
         roots: Vec<Unit>,
         unit_graph: UnitGraph,
+        unit_to_index: HashMap<Unit, UnitIndex>,
         scrape_units: Vec<Unit>,
     ) -> CargoResult<BuildContext<'a, 'gctx>> {
         let all_kinds = unit_graph
@@ -102,13 +120,16 @@ impl<'a, 'gctx> BuildContext<'a, 'gctx> {
         Ok(BuildContext {
             ws,
             gctx: ws.gctx(),
+            logger,
             packages,
             build_config,
+            selected_dep_kinds,
             profiles,
             extra_compiler_args,
             target_data,
             roots,
             unit_graph,
+            unit_to_index,
             scrape_units,
             all_kinds,
         })
@@ -140,5 +161,22 @@ impl<'a, 'gctx> BuildContext<'a, 'gctx> {
     /// `cargo rustc` or `cargo rustdoc`.
     pub fn extra_args_for(&self, unit: &Unit) -> Option<&Vec<String>> {
         self.extra_compiler_args.get(unit)
+    }
+}
+
+#[derive(Copy, Clone, Default, Debug)]
+pub struct DepKindSet {
+    pub build: bool,
+    pub normal: bool,
+    pub dev: bool,
+}
+
+impl DepKindSet {
+    pub fn contains(&self, kind: DepKind) -> bool {
+        match kind {
+            DepKind::Build => self.build,
+            DepKind::Normal => self.normal,
+            DepKind::Development => self.dev,
+        }
     }
 }

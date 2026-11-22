@@ -1,27 +1,27 @@
-use std::collections::{btree_map, BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::env;
-use std::io::prelude::*;
 use std::io::SeekFrom;
+use std::io::prelude::*;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::task::Poll;
 
-use anyhow::{bail, format_err, Context as _};
+use anyhow::{Context as _, bail, format_err};
 use cargo_util::paths;
 use cargo_util_schemas::core::PartialVersion;
+use cargo_util_terminal::report::Level;
 use ops::FilterRule;
 use serde::{Deserialize, Serialize};
 
 use crate::core::compiler::{DirtyReason, Freshness};
-use crate::core::Target;
 use crate::core::{Dependency, FeatureValue, Package, PackageId, SourceId};
+use crate::core::{PackageSet, Target};
 use crate::ops::{self, CompileFilter, CompileOptions};
-use crate::sources::source::QueryKind;
-use crate::sources::source::Source;
 use crate::sources::PathSource;
-use crate::util::cache_lock::CacheLockMode;
-use crate::util::errors::CargoResult;
+use crate::sources::source::{QueryKind, Source, SourceMap};
 use crate::util::GlobalContext;
+use crate::util::cache_lock::CacheLockMode;
+use crate::util::context::{ConfigRelativePath, Definition};
+use crate::util::errors::CargoResult;
 use crate::util::{FileLock, Filesystem};
 
 /// On-disk tracking for which package installed which binary.
@@ -545,11 +545,39 @@ impl InstallInfo {
 
 /// Determines the root directory where installation is done.
 pub fn resolve_root(flag: Option<&str>, gctx: &GlobalContext) -> CargoResult<Filesystem> {
-    let config_root = gctx.get_path("install.root")?;
+    let config_root = match gctx.get::<Option<ConfigRelativePath>>("install.root")? {
+        Some(p) => {
+            let resolved = p.resolve_program(gctx);
+            if resolved.is_relative() {
+                let definition = p.value().definition.clone();
+                if matches!(definition, Definition::Path(_)) {
+                    let suggested = format!("{}/", resolved.display());
+                    let notes = [
+                        Level::NOTE.message("a future version of Cargo will treat it as relative to the configuration directory"),
+                        Level::HELP.message(format!("add a trailing slash (`{}`) to adopt the correct behavior and silence this warning", suggested)),
+                        Level::NOTE.message("see more at https://doc.rust-lang.org/cargo/reference/config.html#config-relative-paths"),
+                    ];
+                    gctx.shell().print_report(
+                        &[Level::WARNING
+                            .secondary_title(format!(
+                                "the `install.root` value `{}` defined in {} without a trailing slash is deprecated",
+                                resolved.display(),
+                                definition
+                            ))
+                            .elements(notes)],
+                        false,
+                    )?;
+                }
+            }
+            Some(resolved)
+        }
+        None => None,
+    };
+
     Ok(flag
         .map(PathBuf::from)
         .or_else(|| gctx.get_env_os("CARGO_INSTALL_ROOT").map(PathBuf::from))
-        .or_else(move || config_root.map(|v| v.val))
+        .or_else(|| config_root)
         .map(Filesystem::new)
         .unwrap_or_else(|| gctx.home().clone()))
 }
@@ -564,16 +592,13 @@ pub fn path_source(source_id: SourceId, gctx: &GlobalContext) -> CargoResult<Pat
 }
 
 /// Gets a Package based on command-line requirements.
-pub fn select_dep_pkg<T>(
-    source: &mut T,
+pub fn select_dep_pkg(
+    source: &mut dyn Source,
     dep: Dependency,
     gctx: &GlobalContext,
     needs_update: bool,
     current_rust_version: Option<&PartialVersion>,
-) -> CargoResult<Package>
-where
-    T: Source,
-{
+) -> CargoResult<Package> {
     // This operation may involve updating some sources or making a few queries
     // which may involve frobbing caches, as a result make sure we synchronize
     // with other global Cargos
@@ -583,12 +608,7 @@ where
         source.invalidate_cache();
     }
 
-    let deps = loop {
-        match source.query_vec(&dep, QueryKind::Exact)? {
-            Poll::Ready(deps) => break deps,
-            Poll::Pending => source.block_until_ready()?,
-        }
-    };
+    let deps = crate::util::block_on(source.query_vec(&dep, QueryKind::Exact))?;
     match deps
         .iter()
         .map(|s| s.as_summary())
@@ -603,12 +623,8 @@ where
                         // Match any version, not just the selected
                         let msrv_dep =
                             Dependency::parse(dep.package_name(), None, dep.source_id())?;
-                        let msrv_deps = loop {
-                            match source.query_vec(&msrv_dep, QueryKind::Exact)? {
-                                Poll::Ready(deps) => break deps,
-                                Poll::Pending => source.block_until_ready()?,
-                            }
-                        };
+                        let msrv_deps =
+                            crate::util::block_on(source.query_vec(&msrv_dep, QueryKind::Exact))?;
                         if let Some(alt) = msrv_deps
                             .iter()
                             .map(|s| s.as_summary())
@@ -637,13 +653,17 @@ where
                     } else {
                         String::new()
                     };
-                    bail!("\
+                    bail!(
+                        "\
 cannot install package `{name} {ver}`, it requires rustc {msrv} or newer, while the currently active rustc version is {current}{extra}"
-)
+                    )
                 }
             }
-            let pkg = Box::new(source).download_now(summary.package_id(), gctx)?;
-            Ok(pkg)
+            // Download the package immediately.
+            let mut sources = SourceMap::new();
+            sources.insert(Box::new(source));
+            let pkg_set = PackageSet::new(&[summary.package_id()], sources, gctx)?;
+            Ok(pkg_set.get_one(summary.package_id())?.clone())
         }
         None => {
             let is_yanked: bool = if dep.version_req().is_exact() {
@@ -652,13 +672,7 @@ cannot install package `{name} {ver}`, it requires rustc {msrv} or newer, while 
                     PackageId::try_new(dep.package_name(), &version[1..], source.source_id())
                 {
                     source.invalidate_cache();
-                    loop {
-                        match source.is_yanked(pkg_id) {
-                            Poll::Ready(Ok(is_yanked)) => break is_yanked,
-                            Poll::Ready(Err(_)) => break false,
-                            Poll::Pending => source.block_until_ready()?,
-                        }
-                    }
+                    crate::util::block_on(source.is_yanked(pkg_id)).unwrap_or_default()
                 } else {
                     false
                 }
@@ -785,11 +799,7 @@ pub fn exe_names(pkg: &Package, filter: &ops::CompileFilter) -> BTreeSet<String>
             .filter(|target| target.is_executable())
             .map(|target| to_exe(target.name()))
             .collect(),
-        CompileFilter::Only {
-            ref bins,
-            ref examples,
-            ..
-        } => {
+        CompileFilter::Only { bins, examples, .. } => {
             let collect = |rule: &_, f: fn(&Target) -> _| match rule {
                 FilterRule::All => pkg
                     .targets()

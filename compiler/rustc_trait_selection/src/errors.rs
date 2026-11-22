@@ -1,71 +1,34 @@
-use std::path::PathBuf;
-
 use rustc_data_structures::fx::{FxHashSet, FxIndexSet};
 use rustc_errors::codes::*;
+use rustc_errors::formatting::DiagMessageAddArg;
 use rustc_errors::{
     Applicability, Diag, DiagCtxtHandle, DiagMessage, DiagStyledString, Diagnostic,
-    EmissionGuarantee, IntoDiagArg, Level, MultiSpan, SubdiagMessageOp, Subdiagnostic,
+    EmissionGuarantee, IntoDiagArg, Level, MultiSpan, Subdiagnostic, msg,
 };
-use rustc_hir as hir;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::{DefId, LocalDefId};
-use rustc_hir::intravisit::{Visitor, walk_ty};
-use rustc_hir::{FnRetTy, GenericParamKind, Node};
+use rustc_hir::intravisit::{Visitor, VisitorExt, walk_ty};
+use rustc_hir::{self as hir, AmbigArg, FnRetTy, GenericParamKind, Node};
 use rustc_macros::{Diagnostic, Subdiagnostic};
 use rustc_middle::ty::print::{PrintTraitRefExt as _, TraitRefPrintOnlyTraitPath};
-use rustc_middle::ty::{self, Binder, ClosureKind, FnSig, PolyTraitRef, Region, Ty, TyCtxt};
-use rustc_span::{BytePos, Ident, Span, Symbol, kw};
+use rustc_middle::ty::{self, Binder, ClosureKind, FnSig, GenericArg, Region, Ty, TyCtxt};
+use rustc_span::{BytePos, Ident, Span, Symbol, kw, sym};
 
 use crate::error_reporting::infer::ObligationCauseAsDiagArg;
 use crate::error_reporting::infer::need_type_info::UnderspecifiedArgKind;
 use crate::error_reporting::infer::nice_region_error::placeholder_error::Highlighted;
-use crate::fluent_generated as fluent;
 
-pub mod note_and_explain;
-
-#[derive(Diagnostic)]
-#[diag(trait_selection_dump_vtable_entries)]
-pub struct DumpVTableEntries<'a> {
-    #[primary_span]
-    pub span: Span,
-    pub trait_ref: PolyTraitRef<'a>,
-    pub entries: String,
-}
+pub(crate) mod note_and_explain;
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_unable_to_construct_constant_value)]
-pub struct UnableToConstructConstantValue<'a> {
+#[diag("unable to construct a constant value for the unevaluated constant {$unevaluated}")]
+pub(crate) struct UnableToConstructConstantValue<'a> {
     #[primary_span]
     pub span: Span,
     pub unevaluated: ty::UnevaluatedConst<'a>,
 }
 
-#[derive(Diagnostic)]
-#[diag(trait_selection_empty_on_clause_in_rustc_on_unimplemented, code = E0232)]
-pub struct EmptyOnClauseInOnUnimplemented {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(trait_selection_invalid_on_clause_in_rustc_on_unimplemented, code = E0232)]
-pub struct InvalidOnClauseInOnUnimplemented {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(trait_selection_no_value_in_rustc_on_unimplemented, code = E0232)]
-#[note]
-pub struct NoValueInOnUnimplemented {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-}
-
-pub struct NegativePositiveConflict<'tcx> {
+pub(crate) struct NegativePositiveConflict<'tcx> {
     pub impl_span: Span,
     pub trait_desc: ty::TraitRef<'tcx>,
     pub self_ty: Option<Ty<'tcx>>,
@@ -76,26 +39,35 @@ pub struct NegativePositiveConflict<'tcx> {
 impl<G: EmissionGuarantee> Diagnostic<'_, G> for NegativePositiveConflict<'_> {
     #[track_caller]
     fn into_diag(self, dcx: DiagCtxtHandle<'_>, level: Level) -> Diag<'_, G> {
-        let mut diag = Diag::new(dcx, level, fluent::trait_selection_negative_positive_conflict);
+        let mut diag = Diag::new(
+            dcx,
+            level,
+            msg!(
+            "found both positive and negative implementation of trait `{$trait_desc}`{$self_desc ->
+                [none] {\"\"}
+                *[default] {\" \"}for type `{$self_desc}`
+            }:"
+        ),
+        );
         diag.arg("trait_desc", self.trait_desc.print_only_trait_path().to_string());
         diag.arg("self_desc", self.self_ty.map_or_else(|| "none".to_string(), |ty| ty.to_string()));
         diag.span(self.impl_span);
         diag.code(E0751);
         match self.negative_impl_span {
             Ok(span) => {
-                diag.span_label(span, fluent::trait_selection_negative_implementation_here);
+                diag.span_label(span, msg!("negative implementation here"));
             }
             Err(cname) => {
-                diag.note(fluent::trait_selection_negative_implementation_in_crate);
+                diag.note(msg!("negative implementation in crate `{$negative_impl_cname}`"));
                 diag.arg("negative_impl_cname", cname.to_string());
             }
         }
         match self.positive_impl_span {
             Ok(span) => {
-                diag.span_label(span, fluent::trait_selection_positive_implementation_here);
+                diag.span_label(span, msg!("positive implementation here"));
             }
             Err(cname) => {
-                diag.note(fluent::trait_selection_positive_implementation_in_crate);
+                diag.note(msg!("positive implementation in crate `{$positive_impl_cname}`"));
                 diag.arg("positive_impl_cname", cname.to_string());
             }
         }
@@ -104,37 +76,43 @@ impl<G: EmissionGuarantee> Diagnostic<'_, G> for NegativePositiveConflict<'_> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_inherent_projection_normalization_overflow)]
-pub struct InherentProjectionNormalizationOverflow {
+#[diag("overflow evaluating associated type `{$ty}`")]
+pub(crate) struct InherentProjectionNormalizationOverflow {
     #[primary_span]
     pub span: Span,
     pub ty: String,
 }
 
-pub enum AdjustSignatureBorrow {
+pub(crate) enum AdjustSignatureBorrow {
     Borrow { to_borrow: Vec<(Span, String)> },
     RemoveBorrow { remove_borrow: Vec<(Span, String)> },
 }
 
 impl Subdiagnostic for AdjustSignatureBorrow {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         match self {
             AdjustSignatureBorrow::Borrow { to_borrow } => {
-                diag.arg("len", to_borrow.len());
-                diag.multipart_suggestion_verbose(
-                    fluent::trait_selection_adjust_signature_borrow,
+                diag.arg("borrow_len", to_borrow.len());
+                diag.multipart_suggestion(
+                    msg!(
+                        "consider adjusting the signature so it borrows its {$borrow_len ->
+                            [one] argument
+                            *[other] arguments
+                        }"
+                    ),
                     to_borrow,
                     Applicability::MaybeIncorrect,
                 );
             }
             AdjustSignatureBorrow::RemoveBorrow { remove_borrow } => {
-                diag.arg("len", remove_borrow.len());
-                diag.multipart_suggestion_verbose(
-                    fluent::trait_selection_adjust_signature_remove_borrow,
+                diag.arg("remove_borrow_len", remove_borrow.len());
+                diag.multipart_suggestion(
+                    msg!(
+                        "consider adjusting the signature so it does not borrow its {$remove_borrow_len ->
+                            [one] argument
+                            *[other] arguments
+                        }"
+                    ),
                     remove_borrow,
                     Applicability::MaybeIncorrect,
                 );
@@ -144,14 +122,14 @@ impl Subdiagnostic for AdjustSignatureBorrow {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_closure_kind_mismatch, code = E0525)]
-pub struct ClosureKindMismatch {
+#[diag("expected a closure that implements the `{$trait_prefix}{$expected}` trait, but this closure only implements `{$trait_prefix}{$found}`", code = E0525)]
+pub(crate) struct ClosureKindMismatch {
     #[primary_span]
-    #[label]
+    #[label("this closure implements `{$trait_prefix}{$found}`, not `{$trait_prefix}{$expected}`")]
     pub closure_span: Span,
     pub expected: ClosureKind,
     pub found: ClosureKind,
-    #[label(trait_selection_closure_kind_requirement)]
+    #[label("the requirement to implement `{$trait_prefix}{$expected}` derives from here")]
     pub cause_span: Span,
 
     pub trait_prefix: &'static str,
@@ -164,37 +142,48 @@ pub struct ClosureKindMismatch {
 }
 
 #[derive(Subdiagnostic)]
-#[label(trait_selection_closure_fn_once_label)]
-pub struct ClosureFnOnceLabel {
+#[label(
+    "closure is `{$trait_prefix}FnOnce` because it moves the variable `{$place}` out of its environment"
+)]
+pub(crate) struct ClosureFnOnceLabel {
     #[primary_span]
     pub span: Span,
     pub place: String,
+    pub trait_prefix: &'static str,
 }
 
 #[derive(Subdiagnostic)]
-#[label(trait_selection_closure_fn_mut_label)]
-pub struct ClosureFnMutLabel {
+#[label("closure is `{$trait_prefix}FnMut` because it mutates the variable `{$place}` here")]
+pub(crate) struct ClosureFnMutLabel {
     #[primary_span]
     pub span: Span,
     pub place: String,
+    pub trait_prefix: &'static str,
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_async_closure_not_fn)]
-pub(crate) struct AsyncClosureNotFn {
+#[diag(
+    "{$coro_kind}closure does not implement `{$kind}` because it captures state from its environment"
+)]
+pub(crate) struct CoroClosureNotFn {
     #[primary_span]
     pub span: Span,
     pub kind: &'static str,
+    pub coro_kind: String,
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_type_annotations_needed, code = E0282)]
-pub struct AnnotationRequired<'a> {
+#[diag("{$source_kind ->
+[closure] type annotations needed for the closure `{$source_name}`
+[normal] type annotations needed for `{$source_name}`
+*[other] type annotations needed
+}", code = E0282)]
+pub(crate) struct AnnotationRequired<'a> {
     #[primary_span]
     pub span: Span,
     pub source_kind: &'static str,
     pub source_name: &'a str,
-    #[label]
+    #[label("type must be known at this point")]
     pub failure_span: Option<Span>,
     #[subdiagnostic]
     pub bad_label: Option<InferenceBadError<'a>>,
@@ -202,22 +191,21 @@ pub struct AnnotationRequired<'a> {
     pub infer_subdiags: Vec<SourceKindSubdiag<'a>>,
     #[subdiagnostic]
     pub multi_suggestions: Vec<SourceKindMultiSuggestion<'a>>,
-    #[note(trait_selection_full_type_written)]
-    pub was_written: bool,
-    pub path: PathBuf,
-    #[note(trait_selection_type_annotations_needed_error_time)]
-    pub time_version: bool,
 }
 
 // Copy of `AnnotationRequired` for E0283
 #[derive(Diagnostic)]
-#[diag(trait_selection_type_annotations_needed, code = E0283)]
-pub struct AmbiguousImpl<'a> {
+#[diag("{$source_kind ->
+[closure] type annotations needed for the closure `{$source_name}`
+[normal] type annotations needed for `{$source_name}`
+*[other] type annotations needed
+}", code = E0283)]
+pub(crate) struct AmbiguousImpl<'a> {
     #[primary_span]
     pub span: Span,
     pub source_kind: &'static str,
     pub source_name: &'a str,
-    #[label]
+    #[label("type must be known at this point")]
     pub failure_span: Option<Span>,
     #[subdiagnostic]
     pub bad_label: Option<InferenceBadError<'a>>,
@@ -225,20 +213,21 @@ pub struct AmbiguousImpl<'a> {
     pub infer_subdiags: Vec<SourceKindSubdiag<'a>>,
     #[subdiagnostic]
     pub multi_suggestions: Vec<SourceKindMultiSuggestion<'a>>,
-    #[note(trait_selection_full_type_written)]
-    pub was_written: bool,
-    pub path: PathBuf,
 }
 
 // Copy of `AnnotationRequired` for E0284
 #[derive(Diagnostic)]
-#[diag(trait_selection_type_annotations_needed, code = E0284)]
-pub struct AmbiguousReturn<'a> {
+#[diag("{$source_kind ->
+[closure] type annotations needed for the closure `{$source_name}`
+[normal] type annotations needed for `{$source_name}`
+*[other] type annotations needed
+}", code = E0284)]
+pub(crate) struct AmbiguousReturn<'a> {
     #[primary_span]
     pub span: Span,
     pub source_kind: &'static str,
     pub source_name: &'a str,
-    #[label]
+    #[label("type must be known at this point")]
     pub failure_span: Option<Span>,
     #[subdiagnostic]
     pub bad_label: Option<InferenceBadError<'a>>,
@@ -246,15 +235,24 @@ pub struct AmbiguousReturn<'a> {
     pub infer_subdiags: Vec<SourceKindSubdiag<'a>>,
     #[subdiagnostic]
     pub multi_suggestions: Vec<SourceKindMultiSuggestion<'a>>,
-    #[note(trait_selection_full_type_written)]
-    pub was_written: bool,
-    pub path: PathBuf,
 }
 
 // Used when a better one isn't available
 #[derive(Subdiagnostic)]
-#[label(trait_selection_label_bad)]
-pub struct InferenceBadError<'a> {
+#[label(
+    "{$bad_kind ->
+*[other] cannot infer type
+[more_info] cannot infer {$prefix_kind ->
+*[type] type for {$prefix}
+[const_with_param] the value of const parameter
+[const] the value of the constant
+} `{$name}`{$has_parent ->
+[true] {\" \"}declared on the {$parent_prefix} `{$parent_name}`
+*[false] {\"\"}
+}
+}"
+)]
+pub(crate) struct InferenceBadError<'a> {
     #[primary_span]
     pub span: Span,
     pub bad_kind: &'static str,
@@ -267,9 +265,22 @@ pub struct InferenceBadError<'a> {
 }
 
 #[derive(Subdiagnostic)]
-pub enum SourceKindSubdiag<'a> {
+pub(crate) enum SourceKindSubdiag<'a> {
     #[suggestion(
-        trait_selection_source_kind_subdiag_let,
+        "{$kind ->
+            [with_pattern] consider giving `{$name}` an explicit type
+            [closure] consider giving this closure parameter an explicit type
+            *[other] consider giving this pattern a type
+        }{$x_kind ->
+            [has_name] , where the {$prefix_kind ->
+                *[type] type for {$prefix}
+                [const_with_param] value of const parameter
+                [const] value of the constant
+            } `{$arg_name}` is specified
+            [underscore_single] , where the placeholder `_` is specified
+            [underscore_multiple] , where the placeholders `_` are specified
+            *[empty] {\"\"}
+        }",
         style = "verbose",
         code = ": {type_name}",
         applicability = "has-placeholders"
@@ -285,7 +296,18 @@ pub enum SourceKindSubdiag<'a> {
         prefix: &'a str,
         arg_name: String,
     },
-    #[label(trait_selection_source_kind_subdiag_generic_label)]
+    #[label(
+        "cannot infer {$is_type ->
+            [true] type
+            *[false] the value
+        } of the {$is_type ->
+            [true] type
+            *[false] const
+        } {$parent_exists ->
+            [true] parameter `{$param_name}` declared on the {$parent_prefix} `{$parent_name}`
+            *[false] parameter {$param_name}
+        }"
+    )]
     GenericLabel {
         #[primary_span]
         span: Span,
@@ -296,7 +318,10 @@ pub enum SourceKindSubdiag<'a> {
         parent_name: String,
     },
     #[suggestion(
-        trait_selection_source_kind_subdiag_generic_suggestion,
+        "consider specifying the generic {$arg_count ->
+            [one] argument
+            *[other] arguments
+        }",
         style = "verbose",
         code = "::<{args}>",
         applicability = "has-placeholders"
@@ -307,12 +332,34 @@ pub enum SourceKindSubdiag<'a> {
         arg_count: usize,
         args: String,
     },
+    #[suggestion(
+        "consider specifying a concrete type for the type parameter `{$param}`",
+        style = "verbose",
+        code = "::</* Type */>",
+        applicability = "has-placeholders"
+    )]
+    GenericTypeSuggestion {
+        #[primary_span]
+        span: Span,
+        param: String,
+    },
+    #[suggestion(
+        "consider specifying a const for the const parameter `{$param}`",
+        style = "verbose",
+        code = "::</* CONST */>",
+        applicability = "has-placeholders"
+    )]
+    ConstGenericSuggestion {
+        #[primary_span]
+        span: Span,
+        param: String,
+    },
 }
 
 #[derive(Subdiagnostic)]
-pub enum SourceKindMultiSuggestion<'a> {
+pub(crate) enum SourceKindMultiSuggestion<'a> {
     #[multipart_suggestion(
-        trait_selection_source_kind_fully_qualified,
+        "try using a fully qualified path to specify the expected types",
         style = "verbose",
         applicability = "has-placeholders"
     )]
@@ -326,7 +373,7 @@ pub enum SourceKindMultiSuggestion<'a> {
         successor_pos: &'a str,
     },
     #[multipart_suggestion(
-        trait_selection_source_kind_closure_return,
+        "try giving this closure an explicit return type",
         style = "verbose",
         applicability = "has-placeholders"
     )]
@@ -340,7 +387,7 @@ pub enum SourceKindMultiSuggestion<'a> {
 }
 
 impl<'a> SourceKindMultiSuggestion<'a> {
-    pub fn new_fully_qualified(
+    pub(crate) fn new_fully_qualified(
         span: Span,
         def_path: String,
         adjustment: &'a str,
@@ -355,7 +402,7 @@ impl<'a> SourceKindMultiSuggestion<'a> {
         }
     }
 
-    pub fn new_closure_return(
+    pub(crate) fn new_closure_return(
         ty_info: String,
         data: &'a FnRetTy<'a>,
         should_wrap_expr: Option<Span>,
@@ -372,7 +419,7 @@ impl<'a> SourceKindMultiSuggestion<'a> {
     }
 }
 
-pub enum RegionOriginNote<'a> {
+pub(crate) enum RegionOriginNote<'a> {
     Plain {
         span: Span,
         msg: DiagMessage,
@@ -391,12 +438,8 @@ pub enum RegionOriginNote<'a> {
 }
 
 impl Subdiagnostic for RegionOriginNote<'_> {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
-        let mut label_or_note = |span, msg: DiagMessage| {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
+        let label_or_note = |diag: &mut Diag<'_, G>, span, msg: DiagMessage| {
             let sub_count = diag.children.iter().filter(|d| d.span.is_dummy()).count();
             let expanded_sub_count = diag.children.iter().filter(|d| !d.span.is_dummy()).count();
             let span_is_primary = diag.span.primary_spans().iter().all(|&sp| sp == span);
@@ -410,35 +453,69 @@ impl Subdiagnostic for RegionOriginNote<'_> {
         };
         match self {
             RegionOriginNote::Plain { span, msg } => {
-                label_or_note(span, msg);
+                label_or_note(diag, span, msg);
             }
             RegionOriginNote::WithName { span, msg, name, continues } => {
-                label_or_note(span, msg);
-                diag.arg("name", name);
-                diag.arg("continues", continues);
+                label_or_note(
+                    diag,
+                    span,
+                    msg.arg("name", name).arg("continues", continues).format(),
+                );
             }
             RegionOriginNote::WithRequirement {
                 span,
                 requirement,
                 expected_found: Some((expected, found)),
             } => {
-                label_or_note(span, fluent::trait_selection_subtype);
-                diag.arg("requirement", requirement);
+                let msg = msg!(
+                    "...so that the {$requirement ->
+                        [method_compat] method type is compatible with trait
+                        [type_compat] associated type is compatible with trait
+                        [const_compat] const is compatible with trait
+                        [expr_assignable] expression is assignable
+                        [if_else_different] `if` and `else` have incompatible types
+                        [no_else] `if` missing an `else` returns `()`
+                        [fn_main_correct_type] `main` function has the correct type
+                        [fn_lang_correct_type] lang item function has the correct type
+                        [intrinsic_correct_type] intrinsic has the correct type
+                        [method_correct_type] method receiver has the correct type
+                        *[other] types are compatible
+                    }"
+                )
+                .arg("requirement", requirement)
+                .format();
+                label_or_note(diag, span, msg);
 
-                diag.note_expected_found(&"", expected, &"", found);
+                diag.note_expected_found("", expected, "", found);
             }
             RegionOriginNote::WithRequirement { span, requirement, expected_found: None } => {
                 // FIXME: this really should be handled at some earlier stage. Our
                 // handling of region checking when type errors are present is
                 // *terrible*.
-                label_or_note(span, fluent::trait_selection_subtype_2);
-                diag.arg("requirement", requirement);
+                let msg = msg!(
+                    "...so that {$requirement ->
+                            [method_compat] method type is compatible with trait
+                            [type_compat] associated type is compatible with trait
+                            [const_compat] const is compatible with trait
+                            [expr_assignable] expression is assignable
+                            [if_else_different] `if` and `else` have incompatible types
+                            [no_else] `if` missing an `else` returns `()`
+                            [fn_main_correct_type] `main` function has the correct type
+                            [fn_lang_correct_type] lang item function has the correct type
+                            [intrinsic_correct_type] intrinsic has the correct type
+                            [method_correct_type] method receiver has the correct type
+                            *[other] types are compatible
+                        }"
+                )
+                .arg("requirement", requirement)
+                .format();
+                label_or_note(diag, span, msg);
             }
         };
     }
 }
 
-pub enum LifetimeMismatchLabels {
+pub(crate) enum LifetimeMismatchLabels {
     InRet {
         param_span: Span,
         ret_span: Span,
@@ -456,16 +533,20 @@ pub enum LifetimeMismatchLabels {
 }
 
 impl Subdiagnostic for LifetimeMismatchLabels {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         match self {
             LifetimeMismatchLabels::InRet { param_span, ret_span, span, label_var1 } => {
-                diag.span_label(param_span, fluent::trait_selection_declared_different);
-                diag.span_label(ret_span, fluent::trait_selection_nothing);
-                diag.span_label(span, fluent::trait_selection_data_returned);
+                diag.span_label(param_span, msg!("this parameter and the return type are declared with different lifetimes..."));
+                diag.span_label(ret_span, msg!("{\"\"}"));
+                diag.span_label(
+                    span,
+                    msg!(
+                        "...but data{$label_var1_exists ->
+                            [true] {\" \"}from `{$label_var1}`
+                            *[false] {\"\"}
+                        } is returned here"
+                    ),
+                );
                 diag.arg("label_var1_exists", label_var1.is_some());
                 diag.arg("label_var1", label_var1.map(|x| x.to_string()).unwrap_or_default());
             }
@@ -478,13 +559,33 @@ impl Subdiagnostic for LifetimeMismatchLabels {
                 sub: label_var2,
             } => {
                 if hir_equal {
-                    diag.span_label(ty_sup, fluent::trait_selection_declared_multiple);
-                    diag.span_label(ty_sub, fluent::trait_selection_nothing);
-                    diag.span_label(span, fluent::trait_selection_data_lifetime_flow);
+                    diag.span_label(
+                        ty_sup,
+                        msg!("this type is declared with multiple lifetimes..."),
+                    );
+                    diag.span_label(ty_sub, msg!("{\"\"}"));
+                    diag.span_label(
+                        span,
+                        msg!("...but data with one lifetime flows into the other here"),
+                    );
                 } else {
-                    diag.span_label(ty_sup, fluent::trait_selection_types_declared_different);
-                    diag.span_label(ty_sub, fluent::trait_selection_nothing);
-                    diag.span_label(span, fluent::trait_selection_data_flows);
+                    diag.span_label(
+                        ty_sup,
+                        msg!("these two types are declared with different lifetimes..."),
+                    );
+                    diag.span_label(ty_sub, msg!("{\"\"}"));
+                    diag.span_label(
+                        span,
+                        msg!(
+                            "...but data{$label_var1_exists ->
+                                [true] {\" \"}from `{$label_var1}`
+                                *[false] {\"\"}
+                            } flows{$label_var2_exists ->
+                                [true] {\" \"}into `{$label_var2}`
+                                *[false] {\"\"}
+                            } here"
+                        ),
+                    );
                     diag.arg("label_var1_exists", label_var1.is_some());
                     diag.arg("label_var1", label_var1.map(|x| x.to_string()).unwrap_or_default());
                     diag.arg("label_var2_exists", label_var2.is_some());
@@ -495,7 +596,7 @@ impl Subdiagnostic for LifetimeMismatchLabels {
     }
 }
 
-pub struct AddLifetimeParamsSuggestion<'a> {
+pub(crate) struct AddLifetimeParamsSuggestion<'a> {
     pub tcx: TyCtxt<'a>,
     pub generic_param_scope: LocalDefId,
     pub sub: Region<'a>,
@@ -505,11 +606,7 @@ pub struct AddLifetimeParamsSuggestion<'a> {
 }
 
 impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         let mut mk_suggestion = || {
             let Some(anon_reg) = self.tcx.is_suitable_region(self.generic_param_scope, self.sub)
             else {
@@ -519,21 +616,18 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
             let node = self.tcx.hir_node_by_def_id(anon_reg.scope);
             let is_impl = matches!(&node, hir::Node::ImplItem(_));
             let (generics, parent_generics) = match node {
-                hir::Node::Item(&hir::Item {
-                    kind: hir::ItemKind::Fn(_, ref generics, ..),
-                    ..
-                })
-                | hir::Node::TraitItem(&hir::TraitItem { ref generics, .. })
-                | hir::Node::ImplItem(&hir::ImplItem { ref generics, .. }) => (
+                hir::Node::Item(hir::Item { kind: hir::ItemKind::Fn { generics, .. }, .. })
+                | hir::Node::TraitItem(hir::TraitItem { generics, .. })
+                | hir::Node::ImplItem(hir::ImplItem { generics, .. }) => (
                     generics,
                     match self.tcx.parent_hir_node(self.tcx.local_def_id_to_hir_id(anon_reg.scope))
                     {
                         hir::Node::Item(hir::Item {
-                            kind: hir::ItemKind::Trait(_, _, ref generics, ..),
+                            kind: hir::ItemKind::Trait { generics, .. },
                             ..
                         })
                         | hir::Node::Item(hir::Item {
-                            kind: hir::ItemKind::Impl(hir::Impl { ref generics, .. }),
+                            kind: hir::ItemKind::Impl(hir::Impl { generics, .. }),
                             ..
                         }) => Some(generics),
                         _ => None,
@@ -579,16 +673,7 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
             }
 
             impl<'v> Visitor<'v> for ImplicitLifetimeFinder {
-                fn visit_ty(&mut self, ty: &'v hir::Ty<'v>) {
-                    let make_suggestion = |ident: Ident| {
-                        if ident.name == kw::Empty && ident.span.is_empty() {
-                            format!("{}, ", self.suggestion_param_name)
-                        } else if ident.name == kw::UnderscoreLifetime && ident.span.is_empty() {
-                            format!("{} ", self.suggestion_param_name)
-                        } else {
-                            self.suggestion_param_name.clone()
-                        }
-                    };
+                fn visit_ty(&mut self, ty: &'v hir::Ty<'v, AmbigArg>) {
                     match ty.kind {
                         hir::TyKind::Path(hir::QPath::Resolved(_, path)) => {
                             for segment in path.segments {
@@ -597,7 +682,7 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
                                         matches!(
                                             arg,
                                             hir::GenericArg::Lifetime(lifetime)
-                                            if lifetime.ident.name == kw::Empty
+                                                if lifetime.is_implicit()
                                         )
                                     }) {
                                         self.suggestions.push((
@@ -616,10 +701,10 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
                                             if let hir::GenericArg::Lifetime(lifetime) = arg
                                                 && lifetime.is_anonymous()
                                             {
-                                                self.suggestions.push((
-                                                    lifetime.ident.span,
-                                                    make_suggestion(lifetime.ident),
-                                                ));
+                                                self.suggestions.push(
+                                                    lifetime
+                                                        .suggestion(&self.suggestion_param_name),
+                                                );
                                             }
                                         }
                                     }
@@ -627,8 +712,7 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
                             }
                         }
                         hir::TyKind::Ref(lifetime, ..) if lifetime.is_anonymous() => {
-                            self.suggestions
-                                .push((lifetime.ident.span, make_suggestion(lifetime.ident)));
+                            self.suggestions.push(lifetime.suggestion(&self.suggestion_param_name));
                         }
                         _ => {}
                     }
@@ -642,16 +726,16 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
             if let Some(fn_decl) = node.fn_decl()
                 && let hir::FnRetTy::Return(ty) = fn_decl.output
             {
-                visitor.visit_ty(ty);
+                visitor.visit_ty_unambig(ty);
             }
             if visitor.suggestions.is_empty() {
                 // Do not suggest constraining the `&self` param, but rather the return type.
                 // If that is wrong (because it is not sufficient), a follow up error will tell the
                 // user to fix it. This way we lower the chances of *over* constraining, but still
-                // get the cake of "correctly" contrained in two steps.
-                visitor.visit_ty(self.ty_sup);
+                // get the cake of "correctly" constrained in two steps.
+                visitor.visit_ty_unambig(self.ty_sup);
             }
-            visitor.visit_ty(self.ty_sub);
+            visitor.visit_ty_unambig(self.ty_sub);
             if visitor.suggestions.is_empty() {
                 return false;
             }
@@ -666,8 +750,16 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
 
                 visitor.suggestions.push(new_param_suggestion);
             }
-            diag.multipart_suggestion_verbose(
-                fluent::trait_selection_lifetime_param_suggestion,
+            diag.multipart_suggestion(
+                msg!(
+                    "consider {$is_reuse ->
+                        [true] reusing
+                        *[false] introducing
+                    } a named lifetime parameter{$is_impl ->
+                        [true] {\" \"}and update trait if needed
+                        *[false] {\"\"}
+                    }"
+                ),
                 visitor.suggestions,
                 Applicability::MaybeIncorrect,
             );
@@ -677,14 +769,14 @@ impl Subdiagnostic for AddLifetimeParamsSuggestion<'_> {
             true
         };
         if mk_suggestion() && self.add_note {
-            diag.note(fluent::trait_selection_lifetime_param_suggestion_elided);
+            diag.note(msg!("each elided lifetime in input position becomes a distinct lifetime"));
         }
     }
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_lifetime_mismatch, code = E0623)]
-pub struct LifetimeMismatch<'a> {
+#[diag("lifetime mismatch", code = E0623)]
+pub(crate) struct LifetimeMismatch<'a> {
     #[primary_span]
     pub span: Span,
     #[subdiagnostic]
@@ -693,44 +785,49 @@ pub struct LifetimeMismatch<'a> {
     pub suggestion: AddLifetimeParamsSuggestion<'a>,
 }
 
-pub struct IntroducesStaticBecauseUnmetLifetimeReq {
+pub(crate) struct IntroducesStaticBecauseUnmetLifetimeReq {
     pub unmet_requirements: MultiSpan,
     pub binding_span: Span,
 }
 
 impl Subdiagnostic for IntroducesStaticBecauseUnmetLifetimeReq {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        mut self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
-        self.unmet_requirements
-            .push_span_label(self.binding_span, fluent::trait_selection_msl_introduces_static);
-        diag.span_note(self.unmet_requirements, fluent::trait_selection_msl_unmet_req);
+    fn add_to_diag<G: EmissionGuarantee>(mut self, diag: &mut Diag<'_, G>) {
+        self.unmet_requirements.push_span_label(
+            self.binding_span,
+            msg!("introduces a `'static` lifetime requirement"),
+        );
+        diag.span_note(
+            self.unmet_requirements,
+            msg!("because this has an unmet lifetime requirement"),
+        );
     }
 }
 
 // FIXME(#100717): replace with a `Option<Span>` when subdiagnostic supports that
 #[derive(Subdiagnostic)]
-pub enum DoesNotOutliveStaticFromImpl {
-    #[note(trait_selection_does_not_outlive_static_from_impl)]
+pub(crate) enum DoesNotOutliveStaticFromImpl {
+    #[note(
+        "...does not necessarily outlive the static lifetime introduced by the compatible `impl`"
+    )]
     Spanned {
         #[primary_span]
         span: Span,
     },
-    #[note(trait_selection_does_not_outlive_static_from_impl)]
+    #[note(
+        "...does not necessarily outlive the static lifetime introduced by the compatible `impl`"
+    )]
     Unspanned,
 }
 
 #[derive(Subdiagnostic)]
-pub enum ImplicitStaticLifetimeSubdiag {
-    #[note(trait_selection_implicit_static_lifetime_note)]
+pub(crate) enum ImplicitStaticLifetimeSubdiag {
+    #[note("this has an implicit `'static` lifetime requirement")]
     Note {
         #[primary_span]
         span: Span,
     },
     #[suggestion(
-        trait_selection_implicit_static_lifetime_suggestion,
+        "consider relaxing the implicit `'static` requirement",
         style = "verbose",
         code = " + '_",
         applicability = "maybe-incorrect"
@@ -742,8 +839,8 @@ pub enum ImplicitStaticLifetimeSubdiag {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_mismatched_static_lifetime)]
-pub struct MismatchedStaticLifetime<'a> {
+#[diag("incompatible lifetime on type")]
+pub(crate) struct MismatchedStaticLifetime<'a> {
     #[primary_span]
     pub cause_span: Span,
     #[subdiagnostic]
@@ -757,33 +854,35 @@ pub struct MismatchedStaticLifetime<'a> {
 }
 
 #[derive(Diagnostic)]
-pub enum ExplicitLifetimeRequired<'a> {
-    #[diag(trait_selection_explicit_lifetime_required_with_ident, code = E0621)]
+pub(crate) enum ExplicitLifetimeRequired<'a> {
+    #[diag("explicit lifetime required in the type of `{$simple_ident}`", code = E0621)]
     WithIdent {
         #[primary_span]
-        #[label]
+        #[label("lifetime `{$named}` required")]
         span: Span,
         simple_ident: Ident,
         named: String,
         #[suggestion(
-            trait_selection_explicit_lifetime_required_sugg_with_ident,
+            "add explicit lifetime `{$named}` to the type of `{$simple_ident}`",
             code = "{new_ty}",
-            applicability = "unspecified"
+            applicability = "unspecified",
+            style = "verbose"
         )]
         new_ty_span: Span,
         #[skip_arg]
         new_ty: Ty<'a>,
     },
-    #[diag(trait_selection_explicit_lifetime_required_with_param_type, code = E0621)]
+    #[diag("explicit lifetime required in parameter type", code = E0621)]
     WithParamType {
         #[primary_span]
-        #[label]
+        #[label("lifetime `{$named}` required")]
         span: Span,
         named: String,
         #[suggestion(
-            trait_selection_explicit_lifetime_required_sugg_with_param_type,
+            "add explicit lifetime `{$named}` to type",
             code = "{new_ty}",
-            applicability = "unspecified"
+            applicability = "unspecified",
+            style = "verbose"
         )]
         new_ty_span: Span,
         #[skip_arg]
@@ -791,23 +890,26 @@ pub enum ExplicitLifetimeRequired<'a> {
     },
 }
 
-pub enum TyOrSig<'tcx> {
+pub(crate) enum TyOrSig<'tcx> {
     Ty(Highlighted<'tcx, Ty<'tcx>>),
     ClosureSig(Highlighted<'tcx, Binder<'tcx, FnSig<'tcx>>>),
 }
 
 impl IntoDiagArg for TyOrSig<'_> {
-    fn into_diag_arg(self) -> rustc_errors::DiagArgValue {
+    fn into_diag_arg(self, path: &mut Option<std::path::PathBuf>) -> rustc_errors::DiagArgValue {
         match self {
-            TyOrSig::Ty(ty) => ty.into_diag_arg(),
-            TyOrSig::ClosureSig(sig) => sig.into_diag_arg(),
+            TyOrSig::Ty(ty) => ty.into_diag_arg(path),
+            TyOrSig::ClosureSig(sig) => sig.into_diag_arg(path),
         }
     }
 }
 
 #[derive(Subdiagnostic)]
-pub enum ActualImplExplNotes<'tcx> {
-    #[note(trait_selection_actual_impl_expl_expected_signature_two)]
+pub(crate) enum ActualImplExplNotes<'tcx> {
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }closure with signature `{$ty_or_sig}` must implement `{$trait_path}`, for any two lifetimes `'{$lifetime_1}` and `'{$lifetime_2}`...")]
     ExpectedSignatureTwo {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
@@ -815,27 +917,41 @@ pub enum ActualImplExplNotes<'tcx> {
         lifetime_1: usize,
         lifetime_2: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_signature_any)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }closure with signature `{$ty_or_sig}` must implement `{$trait_path}`, for any lifetime `'{$lifetime_1}`...")]
     ExpectedSignatureAny {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_signature_some)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }closure with signature `{$ty_or_sig}` must implement `{$trait_path}`, for some specific lifetime `'{$lifetime_1}`...")]
     ExpectedSignatureSome {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_signature_nothing)]
+    #[note(
+        "{$leading_ellipsis ->
+            [true] ...
+            *[false] {\"\"}
+        }closure with signature `{$ty_or_sig}` must implement `{$trait_path}`"
+    )]
     ExpectedSignatureNothing {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
     },
-    #[note(trait_selection_actual_impl_expl_expected_passive_two)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }`{$trait_path}` would have to be implemented for the type `{$ty_or_sig}`, for any two lifetimes `'{$lifetime_1}` and `'{$lifetime_2}`...")]
     ExpectedPassiveTwo {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
@@ -843,27 +959,41 @@ pub enum ActualImplExplNotes<'tcx> {
         lifetime_1: usize,
         lifetime_2: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_passive_any)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }`{$trait_path}` would have to be implemented for the type `{$ty_or_sig}`, for any lifetime `'{$lifetime_1}`...")]
     ExpectedPassiveAny {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_passive_some)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }`{$trait_path}` would have to be implemented for the type `{$ty_or_sig}`, for some specific lifetime `'{$lifetime_1}`...")]
     ExpectedPassiveSome {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_passive_nothing)]
+    #[note(
+        "{$leading_ellipsis ->
+            [true] ...
+            *[false] {\"\"}
+        }`{$trait_path}` would have to be implemented for the type `{$ty_or_sig}`"
+    )]
     ExpectedPassiveNothing {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
     },
-    #[note(trait_selection_actual_impl_expl_expected_other_two)]
+    #[note("{$leading_ellipsis ->
+        [true] ...
+        *[false] {\"\"}
+    }`{$ty_or_sig}` must implement `{$trait_path}`, for any two lifetimes `'{$lifetime_1}` and `'{$lifetime_2}`...")]
     ExpectedOtherTwo {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
@@ -871,40 +1001,70 @@ pub enum ActualImplExplNotes<'tcx> {
         lifetime_1: usize,
         lifetime_2: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_other_any)]
+    #[note(
+        "{$leading_ellipsis ->
+            [true] ...
+            *[false] {\"\"}
+        }`{$ty_or_sig}` must implement `{$trait_path}`, for any lifetime `'{$lifetime_1}`..."
+    )]
     ExpectedOtherAny {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_other_some)]
+    #[note(
+        "{$leading_ellipsis ->
+            [true] ...
+            *[false] {\"\"}
+        }`{$ty_or_sig}` must implement `{$trait_path}`, for some specific lifetime `'{$lifetime_1}`..."
+    )]
     ExpectedOtherSome {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         lifetime_1: usize,
     },
-    #[note(trait_selection_actual_impl_expl_expected_other_nothing)]
+    #[note(
+        "{$leading_ellipsis ->
+            [true] ...
+            *[false] {\"\"}
+        }`{$ty_or_sig}` must implement `{$trait_path}`"
+    )]
     ExpectedOtherNothing {
         leading_ellipsis: bool,
         ty_or_sig: TyOrSig<'tcx>,
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
     },
-    #[note(trait_selection_actual_impl_expl_but_actually_implements_trait)]
+    #[note(
+        "...but it actually implements `{$trait_path}`{$has_lifetime ->
+            [true] , for some specific lifetime `'{$lifetime}`
+            *[false] {\"\"}
+        }"
+    )]
     ButActuallyImplementsTrait {
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         has_lifetime: bool,
         lifetime: usize,
     },
-    #[note(trait_selection_actual_impl_expl_but_actually_implemented_for_ty)]
+    #[note(
+        "...but `{$trait_path}` is actually implemented for the type `{$ty}`{$has_lifetime ->
+            [true] , for some specific lifetime `'{$lifetime}`
+            *[false] {\"\"}
+        }"
+    )]
     ButActuallyImplementedForTy {
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         has_lifetime: bool,
         lifetime: usize,
         ty: String,
     },
-    #[note(trait_selection_actual_impl_expl_but_actually_ty_implements)]
+    #[note(
+        "...but `{$ty}` actually implements `{$trait_path}`{$has_lifetime ->
+            [true] , for some specific lifetime `'{$lifetime}`
+            *[false] {\"\"}
+        }"
+    )]
     ButActuallyTyImplements {
         trait_path: Highlighted<'tcx, TraitRefPrintOnlyTraitPath<'tcx>>,
         has_lifetime: bool,
@@ -913,13 +1073,13 @@ pub enum ActualImplExplNotes<'tcx> {
     },
 }
 
-pub enum ActualImplExpectedKind {
+pub(crate) enum ActualImplExpectedKind {
     Signature,
     Passive,
     Other,
 }
 
-pub enum ActualImplExpectedLifetimeKind {
+pub(crate) enum ActualImplExpectedLifetimeKind {
     Two,
     Any,
     Some,
@@ -927,7 +1087,7 @@ pub enum ActualImplExpectedLifetimeKind {
 }
 
 impl<'tcx> ActualImplExplNotes<'tcx> {
-    pub fn new_expected(
+    pub(crate) fn new_expected(
         kind: ActualImplExpectedKind,
         lt_kind: ActualImplExpectedLifetimeKind,
         leading_ellipsis: bool,
@@ -996,15 +1156,15 @@ impl<'tcx> ActualImplExplNotes<'tcx> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_trait_placeholder_mismatch)]
-pub struct TraitPlaceholderMismatch<'tcx> {
+#[diag("implementation of `{$trait_def_id}` is not general enough")]
+pub(crate) struct TraitPlaceholderMismatch<'tcx> {
     #[primary_span]
     pub span: Span,
-    #[label(trait_selection_label_satisfy)]
+    #[label("doesn't satisfy where-clause")]
     pub satisfy_span: Option<Span>,
-    #[label(trait_selection_label_where)]
+    #[label("due to a where-clause on `{$def_id}`...")]
     pub where_span: Option<Span>,
-    #[label(trait_selection_label_dup)]
+    #[label("implementation of `{$trait_def_id}` is not general enough")]
     pub dup_span: Option<Span>,
     pub def_id: String,
     pub trait_def_id: String,
@@ -1013,156 +1173,84 @@ pub struct TraitPlaceholderMismatch<'tcx> {
     pub actual_impl_expl_notes: Vec<ActualImplExplNotes<'tcx>>,
 }
 
-pub struct ConsiderBorrowingParamHelp {
+pub(crate) struct ConsiderBorrowingParamHelp {
     pub spans: Vec<Span>,
 }
 
 impl Subdiagnostic for ConsiderBorrowingParamHelp {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         let mut type_param_span: MultiSpan = self.spans.clone().into();
         for &span in &self.spans {
             // Seems like we can't call f() here as Into<DiagMessage> is required
-            type_param_span.push_span_label(span, fluent::trait_selection_tid_consider_borrowing);
+            type_param_span
+                .push_span_label(span, msg!("consider borrowing this type parameter in the trait"));
         }
-        let msg = f(diag, fluent::trait_selection_tid_param_help.into());
+        let msg = msg!(
+            "the lifetime requirements from the `impl` do not correspond to the requirements in the `trait`"
+        );
         diag.span_help(type_param_span, msg);
     }
 }
 
-#[derive(Subdiagnostic)]
-#[help(trait_selection_tid_rel_help)]
-pub struct RelationshipHelp;
-
 #[derive(Diagnostic)]
-#[diag(trait_selection_trait_impl_diff)]
-pub struct TraitImplDiff {
+#[diag("`impl` item signature doesn't match `trait` item signature")]
+pub(crate) struct TraitImplDiff {
     #[primary_span]
-    #[label(trait_selection_found)]
+    #[label("found `{$found}`")]
     pub sp: Span,
-    #[label(trait_selection_expected)]
+    #[label("expected `{$expected}`")]
     pub trait_sp: Span,
-    #[note(trait_selection_expected_found)]
+    #[note(
+        "expected signature `{$expected}`
+        {\"   \"}found signature `{$found}`"
+    )]
     pub note: (),
     #[subdiagnostic]
     pub param_help: ConsiderBorrowingParamHelp,
-    #[subdiagnostic]
-    // Seems like subdiagnostics are always pushed to the end, so this one
-    // also has to be a subdiagnostic to maintain order.
-    pub rel_help: Option<RelationshipHelp>,
+    #[help(
+        "verify the lifetime relationships in the `trait` and `impl` between the `self` argument, the other inputs and its output"
+    )]
+    pub rel_help: bool,
     pub expected: String,
     pub found: String,
 }
 
-pub struct DynTraitConstraintSuggestion {
-    pub span: Span,
-    pub ident: Ident,
-}
-
-impl Subdiagnostic for DynTraitConstraintSuggestion {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        f: &F,
-    ) {
-        let mut multi_span: MultiSpan = vec![self.span].into();
-        multi_span.push_span_label(self.span, fluent::trait_selection_dtcs_has_lifetime_req_label);
-        multi_span
-            .push_span_label(self.ident.span, fluent::trait_selection_dtcs_introduces_requirement);
-        let msg = f(diag, fluent::trait_selection_dtcs_has_req_note.into());
-        diag.span_note(multi_span, msg);
-        let msg = f(diag, fluent::trait_selection_dtcs_suggestion.into());
-        diag.span_suggestion_verbose(
-            self.span.shrink_to_hi(),
-            msg,
-            " + '_",
-            Applicability::MaybeIncorrect,
-        );
-    }
-}
-
 #[derive(Diagnostic)]
-#[diag(trait_selection_but_calling_introduces, code = E0772)]
-pub struct ButCallingIntroduces {
-    #[label(trait_selection_label1)]
-    pub param_ty_span: Span,
-    #[primary_span]
-    #[label(trait_selection_label2)]
-    pub cause_span: Span,
-
-    pub has_param_name: bool,
-    pub param_name: String,
-    pub has_lifetime: bool,
-    pub lifetime: String,
-    pub assoc_item: Symbol,
-    pub has_impl_path: bool,
-    pub impl_path: String,
-}
-
-pub struct ReqIntroducedLocations {
-    pub span: MultiSpan,
-    pub spans: Vec<Span>,
-    pub fn_decl_span: Span,
-    pub cause_span: Span,
-    pub add_label: bool,
-}
-
-impl Subdiagnostic for ReqIntroducedLocations {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        mut self,
-        diag: &mut Diag<'_, G>,
-        f: &F,
-    ) {
-        for sp in self.spans {
-            self.span.push_span_label(sp, fluent::trait_selection_ril_introduced_here);
-        }
-
-        if self.add_label {
-            self.span.push_span_label(self.fn_decl_span, fluent::trait_selection_ril_introduced_by);
-        }
-        self.span.push_span_label(self.cause_span, fluent::trait_selection_ril_because_of);
-        let msg = f(diag, fluent::trait_selection_ril_static_introduced_by.into());
-        diag.span_note(self.span, msg);
-    }
-}
-
-pub struct MoreTargeted {
-    pub ident: Symbol,
-}
-
-impl Subdiagnostic for MoreTargeted {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
-        diag.code(E0772);
-        diag.primary_message(fluent::trait_selection_more_targeted);
-        diag.arg("ident", self.ident);
-    }
-}
-
-#[derive(Diagnostic)]
-#[diag(trait_selection_but_needs_to_satisfy, code = E0759)]
-pub struct ButNeedsToSatisfy {
+#[diag("{$has_param_name ->
+    [true] `{$param_name}`
+    *[false] `fn` parameter
+} has {$has_lifetime ->
+    [true] lifetime `{$lifetime}`
+    *[false] an anonymous lifetime `'_`
+} but it needs to satisfy a `'static` lifetime requirement", code = E0759)]
+pub(crate) struct ButNeedsToSatisfy {
     #[primary_span]
     pub sp: Span,
-    #[label(trait_selection_influencer)]
+    #[label(
+        "this data with {$has_lifetime ->
+        [true] lifetime `{$lifetime}`
+        *[false] an anonymous lifetime `'_`
+    }..."
+    )]
     pub influencer_point: Span,
-    #[label(trait_selection_used_here)]
+    #[label("...is used here...")]
     pub spans: Vec<Span>,
-    #[label(trait_selection_require)]
+    #[label(
+        "{$spans_empty ->
+        *[true] ...is used and required to live as long as `'static` here
+        [false] ...and is required to live as long as `'static` here
+    }"
+    )]
     pub require_span_as_label: Option<Span>,
-    #[note(trait_selection_require)]
+    #[note(
+        "{$spans_empty ->
+        *[true] ...is used and required to live as long as `'static` here
+        [false] ...and is required to live as long as `'static` here
+    }"
+    )]
     pub require_span_as_note: Option<Span>,
-    #[note(trait_selection_introduced_by_bound)]
+    #[note("`'static` lifetime requirement introduced by this bound")]
     pub bound: Option<Span>,
-
-    #[subdiagnostic]
-    pub req_introduces_loc: Option<ReqIntroducedLocations>,
 
     pub has_param_name: bool,
     pub param_name: String,
@@ -1172,8 +1260,8 @@ pub struct ButNeedsToSatisfy {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_outlives_content, code = E0312)]
-pub struct OutlivesContent<'a> {
+#[diag("lifetime of reference outlives lifetime of borrowed content...", code = E0312)]
+pub(crate) struct OutlivesContent<'a> {
     #[primary_span]
     pub span: Span,
     #[subdiagnostic]
@@ -1181,8 +1269,8 @@ pub struct OutlivesContent<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_outlives_bound, code = E0476)]
-pub struct OutlivesBound<'a> {
+#[diag("lifetime of the source pointer does not outlive lifetime bound of the object type", code = E0476)]
+pub(crate) struct OutlivesBound<'a> {
     #[primary_span]
     pub span: Span,
     #[subdiagnostic]
@@ -1190,8 +1278,8 @@ pub struct OutlivesBound<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_fulfill_req_lifetime, code = E0477)]
-pub struct FulfillReqLifetime<'a> {
+#[diag("the type `{$ty}` does not fulfill the required lifetime", code = E0477)]
+pub(crate) struct FulfillReqLifetime<'a> {
     #[primary_span]
     pub span: Span,
     pub ty: Ty<'a>,
@@ -1200,8 +1288,8 @@ pub struct FulfillReqLifetime<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_lf_bound_not_satisfied, code = E0478)]
-pub struct LfBoundNotSatisfied<'a> {
+#[diag("lifetime bound not satisfied", code = E0478)]
+pub(crate) struct LfBoundNotSatisfied<'a> {
     #[primary_span]
     pub span: Span,
     #[subdiagnostic]
@@ -1209,8 +1297,8 @@ pub struct LfBoundNotSatisfied<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_ref_longer_than_data, code = E0491)]
-pub struct RefLongerThanData<'a> {
+#[diag("in type `{$ty}`, reference has a longer lifetime than the data it references", code = E0491)]
+pub(crate) struct RefLongerThanData<'a> {
     #[primary_span]
     pub span: Span,
     pub ty: Ty<'a>,
@@ -1219,9 +1307,9 @@ pub struct RefLongerThanData<'a> {
 }
 
 #[derive(Subdiagnostic)]
-pub enum WhereClauseSuggestions {
+pub(crate) enum WhereClauseSuggestions {
     #[suggestion(
-        trait_selection_where_remove,
+        "remove the `where` clause",
         code = "",
         applicability = "machine-applicable",
         style = "verbose"
@@ -1231,7 +1319,7 @@ pub enum WhereClauseSuggestions {
         span: Span,
     },
     #[suggestion(
-        trait_selection_where_copy_predicates,
+        "copy the `where` clause predicates from the trait",
         code = "{space}where {trait_predicates}",
         applicability = "machine-applicable",
         style = "verbose"
@@ -1245,9 +1333,9 @@ pub enum WhereClauseSuggestions {
 }
 
 #[derive(Subdiagnostic)]
-pub enum SuggestRemoveSemiOrReturnBinding {
+pub(crate) enum SuggestRemoveSemiOrReturnBinding {
     #[multipart_suggestion(
-        trait_selection_srs_remove_and_box,
+        "consider removing this semicolon and boxing the expressions",
         applicability = "machine-applicable"
     )]
     RemoveAndBox {
@@ -1263,7 +1351,7 @@ pub enum SuggestRemoveSemiOrReturnBinding {
         sp: Span,
     },
     #[suggestion(
-        trait_selection_srs_remove,
+        "consider removing this semicolon",
         style = "short",
         code = "",
         applicability = "machine-applicable"
@@ -1273,7 +1361,7 @@ pub enum SuggestRemoveSemiOrReturnBinding {
         sp: Span,
     },
     #[suggestion(
-        trait_selection_srs_add,
+        "consider returning the local binding `{$ident}`",
         style = "verbose",
         code = "{code}",
         applicability = "maybe-incorrect"
@@ -1284,7 +1372,7 @@ pub enum SuggestRemoveSemiOrReturnBinding {
         code: String,
         ident: Ident,
     },
-    #[note(trait_selection_srs_add_one)]
+    #[note("consider returning one of these bindings")]
     AddOne {
         #[primary_span]
         spans: MultiSpan,
@@ -1292,10 +1380,13 @@ pub enum SuggestRemoveSemiOrReturnBinding {
 }
 
 #[derive(Subdiagnostic)]
-pub enum ConsiderAddingAwait {
-    #[help(trait_selection_await_both_futures)]
+pub(crate) enum ConsiderAddingAwait {
+    #[help("consider `await`ing on both `Future`s")]
     BothFuturesHelp,
-    #[multipart_suggestion(trait_selection_await_both_futures, applicability = "maybe-incorrect")]
+    #[multipart_suggestion(
+        "consider `await`ing on both `Future`s",
+        applicability = "maybe-incorrect"
+    )]
     BothFuturesSugg {
         #[suggestion_part(code = ".await")]
         first: Span,
@@ -1303,7 +1394,7 @@ pub enum ConsiderAddingAwait {
         second: Span,
     },
     #[suggestion(
-        trait_selection_await_future,
+        "consider `await`ing on the `Future`",
         code = ".await",
         style = "verbose",
         applicability = "maybe-incorrect"
@@ -1312,13 +1403,13 @@ pub enum ConsiderAddingAwait {
         #[primary_span]
         span: Span,
     },
-    #[note(trait_selection_await_note)]
+    #[note("calling an async function returns a future")]
     FutureSuggNote {
         #[primary_span]
         span: Span,
     },
     #[multipart_suggestion(
-        trait_selection_await_future,
+        "consider `await`ing on the `Future`",
         style = "verbose",
         applicability = "maybe-incorrect"
     )]
@@ -1329,90 +1420,98 @@ pub enum ConsiderAddingAwait {
 }
 
 #[derive(Diagnostic)]
-pub enum PlaceholderRelationLfNotSatisfied {
-    #[diag(trait_selection_lf_bound_not_satisfied)]
+pub(crate) enum PlaceholderRelationLfNotSatisfied {
+    #[diag("lifetime bound not satisfied")]
     HasBoth {
         #[primary_span]
         span: Span,
-        #[note(trait_selection_prlf_defined_with_sub)]
+        #[note("the lifetime `{$sub_symbol}` defined here...")]
         sub_span: Span,
-        #[note(trait_selection_prlf_must_outlive_with_sup)]
+        #[note("...must outlive the lifetime `{$sup_symbol}` defined here")]
         sup_span: Span,
         sub_symbol: Symbol,
         sup_symbol: Symbol,
-        #[note(trait_selection_prlf_known_limitation)]
+        #[note(
+            "this is a known limitation that will be removed in the future (see issue #100013 <https://github.com/rust-lang/rust/issues/100013> for more information)"
+        )]
         note: (),
     },
-    #[diag(trait_selection_lf_bound_not_satisfied)]
+    #[diag("lifetime bound not satisfied")]
     HasSub {
         #[primary_span]
         span: Span,
-        #[note(trait_selection_prlf_defined_with_sub)]
+        #[note("the lifetime `{$sub_symbol}` defined here...")]
         sub_span: Span,
-        #[note(trait_selection_prlf_must_outlive_without_sup)]
+        #[note("...must outlive the lifetime defined here")]
         sup_span: Span,
         sub_symbol: Symbol,
-        #[note(trait_selection_prlf_known_limitation)]
+        #[note(
+            "this is a known limitation that will be removed in the future (see issue #100013 <https://github.com/rust-lang/rust/issues/100013> for more information)"
+        )]
         note: (),
     },
-    #[diag(trait_selection_lf_bound_not_satisfied)]
+    #[diag("lifetime bound not satisfied")]
     HasSup {
         #[primary_span]
         span: Span,
-        #[note(trait_selection_prlf_defined_without_sub)]
+        #[note("the lifetime defined here...")]
         sub_span: Span,
-        #[note(trait_selection_prlf_must_outlive_with_sup)]
+        #[note("...must outlive the lifetime `{$sup_symbol}` defined here")]
         sup_span: Span,
         sup_symbol: Symbol,
-        #[note(trait_selection_prlf_known_limitation)]
+        #[note(
+            "this is a known limitation that will be removed in the future (see issue #100013 <https://github.com/rust-lang/rust/issues/100013> for more information)"
+        )]
         note: (),
     },
-    #[diag(trait_selection_lf_bound_not_satisfied)]
+    #[diag("lifetime bound not satisfied")]
     HasNone {
         #[primary_span]
         span: Span,
-        #[note(trait_selection_prlf_defined_without_sub)]
+        #[note("the lifetime defined here...")]
         sub_span: Span,
-        #[note(trait_selection_prlf_must_outlive_without_sup)]
+        #[note("...must outlive the lifetime defined here")]
         sup_span: Span,
-        #[note(trait_selection_prlf_known_limitation)]
+        #[note(
+            "this is a known limitation that will be removed in the future (see issue #100013 <https://github.com/rust-lang/rust/issues/100013> for more information)"
+        )]
         note: (),
     },
-    #[diag(trait_selection_lf_bound_not_satisfied)]
+    #[diag("lifetime bound not satisfied")]
     OnlyPrimarySpan {
         #[primary_span]
         span: Span,
-        #[note(trait_selection_prlf_known_limitation)]
+        #[note(
+            "this is a known limitation that will be removed in the future (see issue #100013 <https://github.com/rust-lang/rust/issues/100013> for more information)"
+        )]
         note: (),
     },
 }
 
 #[derive(Diagnostic)]
-#[diag(trait_selection_opaque_captures_lifetime, code = E0700)]
-pub struct OpaqueCapturesLifetime<'tcx> {
+#[diag("hidden type for `{$opaque_ty}` captures lifetime that does not appear in bounds", code = E0700)]
+pub(crate) struct OpaqueCapturesLifetime<'tcx> {
     #[primary_span]
     pub span: Span,
-    #[label]
+    #[label("opaque type defined here")]
     pub opaque_ty_span: Span,
     pub opaque_ty: Ty<'tcx>,
 }
 
 #[derive(Subdiagnostic)]
-pub enum FunctionPointerSuggestion<'a> {
+pub(crate) enum FunctionPointerSuggestion<'a> {
     #[suggestion(
-        trait_selection_fps_use_ref,
-        code = "&{fn_name}",
+        "consider using a reference",
+        code = "&",
         style = "verbose",
         applicability = "maybe-incorrect"
     )]
     UseRef {
         #[primary_span]
         span: Span,
-        #[skip_arg]
-        fn_name: String,
     },
     #[suggestion(
-        trait_selection_fps_remove_ref,
+        "consider removing the reference",
         code = "{fn_name}",
         style = "verbose",
         applicability = "maybe-incorrect"
@@ -1424,7 +1523,7 @@ pub enum FunctionPointerSuggestion<'a> {
         fn_name: String,
     },
     #[suggestion(
-        trait_selection_fps_cast,
+        "consider casting to a fn pointer",
         code = "&({fn_name} as {sig})",
         style = "verbose",
         applicability = "maybe-incorrect"
@@ -1438,8 +1537,8 @@ pub enum FunctionPointerSuggestion<'a> {
         sig: Binder<'a, FnSig<'a>>,
     },
     #[suggestion(
-        trait_selection_fps_cast,
-        code = "{fn_name} as {sig}",
+        "consider casting to a fn pointer",
+        code = " as {sig}",
         style = "verbose",
         applicability = "maybe-incorrect"
     )]
@@ -1447,13 +1546,11 @@ pub enum FunctionPointerSuggestion<'a> {
         #[primary_span]
         span: Span,
         #[skip_arg]
-        fn_name: String,
-        #[skip_arg]
         sig: Binder<'a, FnSig<'a>>,
     },
     #[suggestion(
-        trait_selection_fps_cast_both,
-        code = "{fn_name} as {found_sig}",
+        "consider casting both fn items to fn pointers using `as {$expected_sig}`",
+        code = " as {found_sig}",
         style = "hidden",
         applicability = "maybe-incorrect"
     )]
@@ -1461,13 +1558,11 @@ pub enum FunctionPointerSuggestion<'a> {
         #[primary_span]
         span: Span,
         #[skip_arg]
-        fn_name: String,
-        #[skip_arg]
         found_sig: Binder<'a, FnSig<'a>>,
         expected_sig: Binder<'a, FnSig<'a>>,
     },
     #[suggestion(
-        trait_selection_fps_cast_both,
+        "consider casting both fn items to fn pointers using `as {$expected_sig}`",
         code = "&({fn_name} as {found_sig})",
         style = "hidden",
         applicability = "maybe-incorrect"
@@ -1484,25 +1579,32 @@ pub enum FunctionPointerSuggestion<'a> {
 }
 
 #[derive(Subdiagnostic)]
-#[note(trait_selection_fps_items_are_distinct)]
-pub struct FnItemsAreDistinct;
+#[note("fn items are distinct from fn pointers")]
+pub(crate) struct FnItemsAreDistinct;
 
 #[derive(Subdiagnostic)]
-#[note(trait_selection_fn_uniq_types)]
-pub struct FnUniqTypes;
+#[note("different fn items have unique types, even if their signatures are the same")]
+pub(crate) struct FnUniqTypes;
 
 #[derive(Subdiagnostic)]
-#[help(trait_selection_fn_consider_casting)]
-pub struct FnConsiderCasting {
+#[help("consider casting the fn item to a fn pointer: `{$casting}`")]
+pub(crate) struct FnConsiderCasting {
     pub casting: String,
 }
 
 #[derive(Subdiagnostic)]
-pub enum SuggestAccessingField<'a> {
+#[help("consider casting both fn items to fn pointers using `as {$sig}`")]
+pub(crate) struct FnConsiderCastingBoth<'a> {
+    pub sig: Binder<'a, FnSig<'a>>,
+}
+
+#[derive(Subdiagnostic)]
+pub(crate) enum SuggestAccessingField<'a> {
     #[suggestion(
-        trait_selection_suggest_accessing_field,
+        "you might have meant to use field `{$name}` whose type is `{$ty}`",
         code = "{snippet}.{name}",
-        applicability = "maybe-incorrect"
+        applicability = "maybe-incorrect",
+        style = "verbose"
     )]
     Safe {
         #[primary_span]
@@ -1512,9 +1614,10 @@ pub enum SuggestAccessingField<'a> {
         ty: Ty<'a>,
     },
     #[suggestion(
-        trait_selection_suggest_accessing_field,
+        "you might have meant to use field `{$name}` whose type is `{$ty}`",
         code = "unsafe {{ {snippet}.{name} }}",
-        applicability = "maybe-incorrect"
+        applicability = "maybe-incorrect",
+        style = "verbose"
     )]
     Unsafe {
         #[primary_span]
@@ -1526,8 +1629,11 @@ pub enum SuggestAccessingField<'a> {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion(trait_selection_stp_wrap_one, applicability = "maybe-incorrect")]
-pub struct SuggestTuplePatternOne {
+#[multipart_suggestion(
+    "try wrapping the pattern in `{$variant}`",
+    applicability = "maybe-incorrect"
+)]
+pub(crate) struct SuggestTuplePatternOne {
     pub variant: String,
     #[suggestion_part(code = "{variant}(")]
     pub span_low: Span,
@@ -1535,20 +1641,16 @@ pub struct SuggestTuplePatternOne {
     pub span_high: Span,
 }
 
-pub struct SuggestTuplePatternMany {
+pub(crate) struct SuggestTuplePatternMany {
     pub path: String,
     pub cause_span: Span,
     pub compatible_variants: Vec<String>,
 }
 
 impl Subdiagnostic for SuggestTuplePatternMany {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         diag.arg("path", self.path);
-        let message = f(diag, crate::fluent_generated::trait_selection_stp_wrap_many.into());
+        let message = msg!("try wrapping the pattern in a variant of `{$path}`");
         diag.multipart_suggestions(
             message,
             self.compatible_variants.into_iter().map(|variant| {
@@ -1565,9 +1667,10 @@ impl Subdiagnostic for SuggestTuplePatternMany {
 #[derive(Subdiagnostic)]
 pub enum TypeErrorAdditionalDiags {
     #[suggestion(
-        trait_selection_meant_byte_literal,
+        "if you meant to write a byte literal, prefix with `b`",
         code = "b'{code}'",
-        applicability = "machine-applicable"
+        applicability = "machine-applicable",
+        style = "verbose"
     )]
     MeantByteLiteral {
         #[primary_span]
@@ -1575,16 +1678,20 @@ pub enum TypeErrorAdditionalDiags {
         code: String,
     },
     #[suggestion(
-        trait_selection_meant_char_literal,
+        "if you meant to write a `char` literal, use single quotes",
         code = "'{code}'",
-        applicability = "machine-applicable"
+        applicability = "machine-applicable",
+        style = "verbose"
     )]
     MeantCharLiteral {
         #[primary_span]
         span: Span,
         code: String,
     },
-    #[multipart_suggestion(trait_selection_meant_str_literal, applicability = "machine-applicable")]
+    #[multipart_suggestion(
+        "if you meant to write a string literal, use double quotes",
+        applicability = "machine-applicable"
+    )]
     MeantStrLiteral {
         #[suggestion_part(code = "\"")]
         start: Span,
@@ -1592,19 +1699,20 @@ pub enum TypeErrorAdditionalDiags {
         end: Span,
     },
     #[suggestion(
-        trait_selection_consider_specifying_length,
+        "consider specifying the actual array length",
         code = "{length}",
-        applicability = "maybe-incorrect"
+        applicability = "maybe-incorrect",
+        style = "verbose"
     )]
     ConsiderSpecifyingLength {
         #[primary_span]
         span: Span,
         length: u64,
     },
-    #[note(trait_selection_try_cannot_convert)]
+    #[note("`?` operator cannot convert from `{$found}` to `{$expected}`")]
     TryCannotConvert { found: String, expected: String },
     #[suggestion(
-        trait_selection_tuple_trailing_comma,
+        "use a trailing comma to create a tuple with one element",
         code = ",",
         applicability = "machine-applicable"
     )]
@@ -1613,7 +1721,7 @@ pub enum TypeErrorAdditionalDiags {
         span: Span,
     },
     #[multipart_suggestion(
-        trait_selection_tuple_trailing_comma,
+        "use a trailing comma to create a tuple with one element",
         applicability = "machine-applicable"
     )]
     TupleAlsoParentheses {
@@ -1623,7 +1731,7 @@ pub enum TypeErrorAdditionalDiags {
         span_high: Span,
     },
     #[suggestion(
-        trait_selection_suggest_add_let_for_letchains,
+        "consider adding `let`",
         style = "verbose",
         applicability = "machine-applicable",
         code = "let "
@@ -1636,73 +1744,71 @@ pub enum TypeErrorAdditionalDiags {
 
 #[derive(Diagnostic)]
 pub enum ObligationCauseFailureCode {
-    #[diag(trait_selection_oc_method_compat, code = E0308)]
+    #[diag("method not compatible with trait", code = E0308)]
     MethodCompat {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_type_compat, code = E0308)]
+    #[diag("type not compatible with trait", code = E0308)]
     TypeCompat {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_const_compat, code = E0308)]
+    #[diag("const not compatible with trait", code = E0308)]
     ConstCompat {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_try_compat, code = E0308)]
+    #[diag("`?` operator has incompatible types", code = E0308)]
     TryCompat {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_match_compat, code = E0308)]
+    #[diag("`match` arms have incompatible types", code = E0308)]
     MatchCompat {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_if_else_different, code = E0308)]
+    #[diag("`if` and `else` have incompatible types", code = E0308)]
     IfElseDifferent {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_no_else, code = E0317)]
+    #[diag("`if` may be missing an `else` clause", code = E0317)]
     NoElse {
         #[primary_span]
         span: Span,
     },
-    #[diag(trait_selection_oc_no_diverge, code = E0308)]
+    #[diag("`else` clause of `let...else` does not diverge", code = E0308)]
     NoDiverge {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_fn_main_correct_type, code = E0580)]
+    #[diag("`main` function has wrong type", code = E0580)]
     FnMainCorrectType {
         #[primary_span]
         span: Span,
     },
-    #[diag(trait_selection_oc_fn_start_correct_type, code = E0308)]
-    FnStartCorrectType {
-        #[primary_span]
-        span: Span,
-        #[subdiagnostic]
-        subdiags: Vec<TypeErrorAdditionalDiags>,
-    },
-    #[diag(trait_selection_oc_fn_lang_correct_type, code = E0308)]
+    #[diag(
+        "{$lang_item_name ->
+            [panic_impl] `#[panic_handler]`
+            *[lang_item_name] lang item `{$lang_item_name}`
+        } function has wrong type"
+    , code = E0308)]
     FnLangCorrectType {
         #[primary_span]
         span: Span,
@@ -1710,33 +1816,40 @@ pub enum ObligationCauseFailureCode {
         subdiags: Vec<TypeErrorAdditionalDiags>,
         lang_item_name: Symbol,
     },
-    #[diag(trait_selection_oc_intrinsic_correct_type, code = E0308)]
+    #[diag("intrinsic has wrong type", code = E0308)]
     IntrinsicCorrectType {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_method_correct_type, code = E0308)]
+    #[diag("mismatched `self` parameter type", code = E0308)]
     MethodCorrectType {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_closure_selfref, code = E0644)]
+    #[diag("closure/coroutine type that references itself", code = E0644)]
     ClosureSelfref {
         #[primary_span]
         span: Span,
     },
-    #[diag(trait_selection_oc_cant_coerce, code = E0308)]
-    CantCoerce {
+    #[diag("cannot coerce functions which must be inlined to function pointers", code = E0308)]
+    CantCoerceForceInline {
         #[primary_span]
         span: Span,
         #[subdiagnostic]
         subdiags: Vec<TypeErrorAdditionalDiags>,
     },
-    #[diag(trait_selection_oc_generic, code = E0308)]
+    #[diag("cannot coerce intrinsics to function pointers", code = E0308)]
+    CantCoerceIntrinsic {
+        #[primary_span]
+        span: Span,
+        #[subdiagnostic]
+        subdiags: Vec<TypeErrorAdditionalDiags>,
+    },
+    #[diag("mismatched types", code = E0308)]
     Generic {
         #[primary_span]
         span: Span,
@@ -1746,9 +1859,9 @@ pub enum ObligationCauseFailureCode {
 }
 
 #[derive(Subdiagnostic)]
-pub enum AddPreciseCapturing {
+pub(crate) enum AddPreciseCapturing {
     #[suggestion(
-        trait_selection_precise_capturing_new,
+        "add a `use<...>` bound to explicitly capture `{$new_lifetime}`",
         style = "verbose",
         code = " + use<{concatenated_bounds}>",
         applicability = "machine-applicable"
@@ -1760,7 +1873,7 @@ pub enum AddPreciseCapturing {
         concatenated_bounds: String,
     },
     #[suggestion(
-        trait_selection_precise_capturing_existing,
+        "add `{$new_lifetime}` to the `use<...>` bound to explicitly capture it",
         style = "verbose",
         code = "{pre}{new_lifetime}{post}",
         applicability = "machine-applicable"
@@ -1774,27 +1887,23 @@ pub enum AddPreciseCapturing {
     },
 }
 
-pub struct AddPreciseCapturingAndParams {
+pub(crate) struct AddPreciseCapturingAndParams {
     pub suggs: Vec<(Span, String)>,
     pub new_lifetime: Symbol,
     pub apit_spans: Vec<Span>,
 }
 
 impl Subdiagnostic for AddPreciseCapturingAndParams {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         diag.arg("new_lifetime", self.new_lifetime);
-        diag.multipart_suggestion_verbose(
-            fluent::trait_selection_precise_capturing_new_but_apit,
+        diag.multipart_suggestion(
+            msg!("add a `use<...>` bound to explicitly capture `{$new_lifetime}` after turning all argument-position `impl Trait` into type parameters, noting that this possibly affects the API of this crate"),
             self.suggs,
             Applicability::MaybeIncorrect,
         );
         diag.span_note(
             self.apit_spans,
-            fluent::trait_selection_warn_removing_apit_params_for_undercapture,
+            msg!("you could use a `use<...>` bound to explicitly capture `{$new_lifetime}`, but argument-position `impl Trait`s are not nameable"),
         );
     }
 }
@@ -1830,9 +1939,9 @@ pub fn impl_trait_overcapture_suggestion<'tcx>(
     }
 
     let mut next_fresh_param = || {
-        ["T", "U", "V", "W", "X", "Y", "A", "B", "C"]
+        ['T', 'U', 'V', 'W', 'X', 'Y', 'A', 'B', 'C']
             .into_iter()
-            .map(Symbol::intern)
+            .map(sym::character)
             .chain((0..).map(|i| Symbol::intern(&format!("T{i}"))))
             .find(|s| captured_non_lifetimes.insert(*s))
             .unwrap()
@@ -1867,7 +1976,7 @@ pub fn impl_trait_overcapture_suggestion<'tcx>(
             new_params += name_as_bounds;
         }
 
-        let Some(generics) = tcx.hir().get_generics(fn_def_id) else {
+        let Some(generics) = tcx.hir_get_generics(fn_def_id) else {
             // This shouldn't happen, but don't ICE.
             return None;
         };
@@ -1890,8 +1999,7 @@ pub fn impl_trait_overcapture_suggestion<'tcx>(
     let opaque_hir_id = tcx.local_def_id_to_hir_id(opaque_def_id);
     // FIXME: This is a bit too conservative, since it ignores parens already written in AST.
     let (lparen, rparen) = match tcx
-        .hir()
-        .parent_iter(opaque_hir_id)
+        .hir_parent_iter(opaque_hir_id)
         .nth(1)
         .expect("expected ty to have a parent always")
         .1
@@ -1926,11 +2034,7 @@ pub struct AddPreciseCapturingForOvercapture {
 }
 
 impl Subdiagnostic for AddPreciseCapturingForOvercapture {
-    fn add_to_diag_with<G: EmissionGuarantee, F: SubdiagMessageOp<G>>(
-        self,
-        diag: &mut Diag<'_, G>,
-        _f: &F,
-    ) {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
         let applicability = if self.apit_spans.is_empty() {
             Applicability::MachineApplicable
         } else {
@@ -1939,16 +2043,30 @@ impl Subdiagnostic for AddPreciseCapturingForOvercapture {
             // not intended.
             Applicability::MaybeIncorrect
         };
-        diag.multipart_suggestion_verbose(
-            fluent::trait_selection_precise_capturing_overcaptures,
+        diag.multipart_suggestion(
+            msg!("use the precise capturing `use<...>` syntax to make the captures explicit"),
             self.suggs,
             applicability,
         );
         if !self.apit_spans.is_empty() {
             diag.span_note(
                 self.apit_spans,
-                fluent::trait_selection_warn_removing_apit_params_for_overcapture,
+                msg!("you could use a `use<...>` bound to explicitly specify captures, but argument-position `impl Trait`s are not nameable"),
             );
         }
     }
+}
+
+#[derive(Diagnostic)]
+#[diag("expected generic {$kind} parameter, found `{$arg}`", code = E0792)]
+pub(crate) struct NonGenericOpaqueTypeParam<'a, 'tcx> {
+    pub arg: GenericArg<'tcx>,
+    pub kind: &'a str,
+    #[primary_span]
+    pub span: Span,
+    #[label("{STREQ($arg, \"'static\") ->
+        [true] cannot use static lifetime; use a bound lifetime instead or remove the lifetime parameter from the opaque type
+        *[other] this generic parameter must be used with a generic {$kind} parameter
+    }")]
+    pub param_span: Span,
 }

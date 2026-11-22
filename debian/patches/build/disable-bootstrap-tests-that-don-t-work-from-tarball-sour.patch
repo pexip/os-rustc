@@ -1,0 +1,66 @@
+From: =?utf-8?q?Fabian_Gr=C3=BCnbichler?= <f.gruenbichler@proxmox.com>
+Date: Thu, 25 Sep 2025 09:32:47 +0200
+Subject: disable bootstrap tests that don't work from tarball sources
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Forwarded: not-needed
+
+Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
+---
+ src/bootstrap/src/core/builder/tests.rs | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/src/bootstrap/src/core/builder/tests.rs b/src/bootstrap/src/core/builder/tests.rs
+index ffeb79e..d225d9b 100644
+--- a/src/bootstrap/src/core/builder/tests.rs
++++ b/src/bootstrap/src/core/builder/tests.rs
+@@ -164,7 +164,8 @@ fn check_missing_paths_for_x_test_tests() {
+     }
+ }
+ 
+-#[test]
++//Debian: doesn't work in a tarball source
++#[allow(dead_code)]
+ fn ci_rustc_if_unchanged_invalidate_on_compiler_changes() {
+     git_test(|ctx| {
+         prepare_rustc_checkout(ctx);
+@@ -177,7 +178,8 @@ fn ci_rustc_if_unchanged_invalidate_on_compiler_changes() {
+     });
+ }
+ 
+-#[test]
++//Debian: doesn't work in a tarball source
++#[allow(dead_code)]
+ fn ci_rustc_if_unchanged_do_not_invalidate_on_library_changes_outside_ci() {
+     git_test(|ctx| {
+         prepare_rustc_checkout(ctx);
+@@ -190,7 +192,8 @@ fn ci_rustc_if_unchanged_do_not_invalidate_on_library_changes_outside_ci() {
+     });
+ }
+ 
+-#[test]
++//Debian: doesn't work in a tarball source
++#[allow(dead_code)]
+ fn ci_rustc_if_unchanged_do_not_invalidate_on_tool_changes() {
+     git_test(|ctx| {
+         prepare_rustc_checkout(ctx);
+@@ -1544,7 +1547,7 @@ mod snapshot {
+         ");
+     }
+ 
+-    #[test]
++    #[allow(dead_code)]
+     fn dist_all_cross_extended() {
+         let ctx = TestCtx::new();
+         insta::assert_snapshot!(
+@@ -1625,7 +1628,7 @@ mod snapshot {
+     ///
+     /// This is a regression test for <https://github.com/rust-lang/rust/issues/138123>
+     /// and <https://github.com/rust-lang/rust/issues/138004>.
+-    #[test]
++    #[allow(dead_code)]
+     fn dist_all_cross_extended_no_docs() {
+         let ctx = TestCtx::new();
+         let steps = ctx

@@ -1,6 +1,6 @@
-// skip-filecheck
-//@ compile-flags: -Z validate-mir
-#![feature(let_chains)]
+//@ skip-filecheck
+//@ compile-flags: -Zmir-opt-level=0 -Z validate-mir
+//@ edition: 2024
 struct Droppy(u8);
 impl Drop for Droppy {
     fn drop(&mut self) {

@@ -16,6 +16,13 @@ _cargo()
 	for (( cmd_i=1; cmd_i<$nwords; cmd_i++ ));
 	do
 		if [[ ! "${words[$cmd_i]}" =~ ^[+-] ]]; then
+			if [[ $cmd_i -gt 0 ]]; then
+				case "${words[(( $cmd_i - 1 ))]}" in
+					--color|--config)
+						continue
+						;;
+				esac
+			fi
 			cmd="${words[$cmd_i]}"
 			break
 		fi
@@ -36,11 +43,12 @@ _cargo()
 	local opt_verbose='-v --verbose'
 	local opt_quiet='-q --quiet'
 	local opt_color='--color'
-	local opt_common="$opt_help $opt_verbose $opt_quiet $opt_color"
+	local opt_config='--config'
+	local opt_common="$opt_help $opt_verbose $opt_quiet $opt_color $opt_config"
 	local opt_pkg_spec='-p --package --all --exclude --workspace'
 	local opt_pkg='-p --package'
 	local opt_feat='-F --features --all-features --no-default-features'
-	local opt_mani='--manifest-path'
+	local opt_mani='-m --manifest-path'
 	local opt_jobs='-j --jobs'
 	local opt_parallel="$opt_jobs --keep-going"
 	local opt_force='-f --force'
@@ -49,7 +57,7 @@ _cargo()
 	local opt_targets="--lib --bin --bins --example --examples --test --tests --bench --benches --all-targets"
 
 	local opt___nocmd="$opt_common -V --version --list --explain"
-	local opt__add="$opt_common -p --package --features --default-features --no-default-features $opt_mani --optional --no-optional --rename --dry-run --path --git --branch --tag --rev --registry --dev --build --target --ignore-rust-version"
+	local opt__add="$opt_common -p --package --features --default-features --no-default-features $opt_mani $opt_lock --optional --no-optional --rename --dry-run --path --git --branch --tag --rev --registry --dev --build --target --ignore-rust-version"
 	local opt__bench="$opt_common $opt_pkg_spec $opt_feat $opt_mani $opt_lock $opt_jobs $opt_targets --message-format --target --no-run --no-fail-fast --target-dir --ignore-rust-version"
 	local opt__build="$opt_common $opt_pkg_spec $opt_feat $opt_mani $opt_lock $opt_parallel $opt_targets --message-format --target --release --profile --target-dir --ignore-rust-version"
 	local opt__b="$opt__build"
@@ -73,7 +81,7 @@ _cargo()
 	local opt__owner="$opt_common $opt_lock -a --add -r --remove -l --list --index --token --registry"
 	local opt__package="$opt_common $opt_mani $opt_feat $opt_lock $opt_parallel --allow-dirty -l --list --no-verify --no-metadata --index --registry --target --target-dir"
 	local opt__pkgid="$opt_common $opt_mani $opt_lock $opt_pkg"
-	local opt__publish="$opt_common $opt_mani $opt_feat $opt_lock $opt_parallel --allow-dirty --dry-run --token --no-verify --index --registry --target --target-dir"
+	local opt__publish="$opt_common $opt_mani $opt_feat $opt_lock $opt_parallel --allow-dirty --dry-run --no-verify --index --registry --target --target-dir"
 	local opt__remove="$opt_common $opt_pkg $opt_lock $opt_mani --dry-run --dev --build --target"
 	local opt__rm="$opt__remove"
 	local opt__report="$opt_help $opt_verbose $opt_color future-incompat future-incompatibilities"
@@ -91,7 +99,7 @@ _cargo()
 	local opt__vendor="$opt_common $opt_mani $opt_lock $opt_sync --no-delete --respect-source-config --versioned-dirs"
 	local opt__version="$opt_common $opt_lock"
 	local opt__yank="$opt_common $opt_lock --version --undo --index --token --registry"
-	local opt__libtest="--help --include-ignored --ignored --test --bench --list --logfile --nocapture --test-threads --skip -q --quiet --exact --color --format"
+	local opt__libtest="--help --include-ignored --ignored --test --bench --list --logfile --no-capture --test-threads --skip -q --quiet --exact --color --format"
 
 	if [[ $cword -gt $dd_i ]]; then
 		# Completion after -- separator.
@@ -108,8 +116,18 @@ _cargo()
 		elif [[ "$cur" == +* ]]; then
 			COMPREPLY=( $( compgen -W "$(_toolchains)" -- "$cur" ) )
 		else
-			_ensure_cargo_commands_cache_filled
-			COMPREPLY=( $( compgen -W "$__cargo_commands_cache" -- "$cur" ) )
+			case "${prev}" in
+				--color)
+					COMPREPLY=( $( compgen -W "$color" -- "$cur" ) )
+					;;
+				--config)
+					_filedir
+					;;
+				*)
+					_ensure_cargo_commands_cache_filled
+					COMPREPLY=( $( compgen -W "$__cargo_commands_cache" -- "$cur" ) )
+					;;
+			esac
 		fi
 	else
 		case "${prev}" in
@@ -143,6 +161,9 @@ _cargo()
 			--target-dir|--path)
 				_filedir -d
 				;;
+			--config)
+				_filedir
+				;;
 			help)
 				_ensure_cargo_commands_cache_filled
 				COMPREPLY=( $( compgen -W "$__cargo_commands_cache" -- "$cur" ) )
@@ -154,8 +175,15 @@ _cargo()
 					local opt_var=opt__${cmd//-/_}
 				fi
 				if [[ -z "${!opt_var-}" ]]; then
-					# Fallback to filename completion.
-					_filedir
+					# Forward to subcommands completion if bash-completion >= 2.12 is available
+					if [[ $BASH_COMPLETION_VERSINFO && (${BASH_COMPLETION_VERSINFO[0]} -gt 2 || (${BASH_COMPLETION_VERSINFO[0]} -eq 2 && ${BASH_COMPLETION_VERSINFO[1]} -ge 12)) ]]; then
+						COMP_WORDS[cmd_i]="cargo-$cmd"
+						_comp_command_offset "$cmd_i"
+						COMP_WORDS[cmd_i]="$cmd"
+					else
+						# Fallback to filename completion.
+						_filedir
+					fi
 				else
 					COMPREPLY=( $( compgen -W "${!opt_var}" -- "$cur" ) )
 				fi

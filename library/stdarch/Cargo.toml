@@ -1,8 +1,12 @@
 [workspace]
-resolver = "1"
+resolver = "3"
 members = [
   "crates/*",
-  "examples"
+  "examples",
+]
+exclude = [
+  "crates/wasm-assert-instr-tests",
+  "rust_programs",
 ]
 
 [profile.release]

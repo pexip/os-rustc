@@ -8,10 +8,10 @@ Bug: https://github.com/rust-lang/cargo/issues/10005
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/src/tools/cargo/tests/testsuite/cfg.rs b/src/tools/cargo/tests/testsuite/cfg.rs
-index 9b5cd24..a4b5d1b 100644
+index c185e3c..5113da0 100644
 --- a/src/tools/cargo/tests/testsuite/cfg.rs
 +++ b/src/tools/cargo/tests/testsuite/cfg.rs
-@@ -280,7 +280,7 @@ fn any_ok() {
+@@ -283,7 +283,7 @@ fn any_ok() {
  
  // https://github.com/rust-lang/cargo/issues/5313
  #[cargo_test]
