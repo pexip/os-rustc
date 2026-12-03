@@ -13,7 +13,7 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  1 file changed, 8 insertions(+), 5 deletions(-)
 
 diff --git a/src/bootstrap/src/core/builder/tests.rs b/src/bootstrap/src/core/builder/tests.rs
-index ffeb79e..d225d9b 100644
+index 2a6b833..ec63e6f 100644
 --- a/src/bootstrap/src/core/builder/tests.rs
 +++ b/src/bootstrap/src/core/builder/tests.rs
 @@ -164,7 +164,8 @@ fn check_missing_paths_for_x_test_tests() {

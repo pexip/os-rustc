@@ -14,10 +14,10 @@ Signed-off-by: Fabian Grünbichler <debian@fabian.gruenbichler.email>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/bootstrap/src/core/config/config.rs b/src/bootstrap/src/core/config/config.rs
-index b933e66..35788fa 100644
+index 267e21c..3540645 100644
 --- a/src/bootstrap/src/core/config/config.rs
 +++ b/src/bootstrap/src/core/config/config.rs
-@@ -579,7 +579,7 @@ impl Config {
+@@ -584,7 +584,7 @@ impl Config {
              annotate_moves_size_limit: rust_annotate_moves_size_limit,
              profile_generate: rust_profile_generate,
              profile_use: rust_profile_use,
@@ -26,7 +26,7 @@ index b933e66..35788fa 100644
              lto: rust_lto,
              validate_mir_opts: rust_validate_mir_opts,
              frame_pointers: rust_frame_pointers,
-@@ -722,6 +722,7 @@ impl Config {
+@@ -727,6 +727,7 @@ impl Config {
                  );
                  build_rustc = Some(stage0_rustc);
              }

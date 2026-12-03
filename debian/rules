@@ -95,7 +95,7 @@ RUSTBUILD_TEST_FLAGS =
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=0
 
 # keep in sync with d/prune-unused-deps
-RUSTC_WORKSPACES=. src/bootstrap library src/tools/clippy/clippy_test_deps src/tools/rust-analyzer src/tools/cargo src/tools/rustbook
+RUSTC_WORKSPACES=. src/bootstrap library src/tools/clippy/clippy_test_deps src/tools/rust-analyzer src/tools/cargo src/tools/rustbook library/stdarch
 
 update-version:
 	oldver=$(shell $(SED_RUSTC_BUILDDEP) | sed -ne 's/.*(<= \(.*\)).*/\1/gp' | $(SED_VERSION_SHORT)); \
@@ -363,7 +363,6 @@ endif
 override_dh_auto_build-indep: debian/dh_auto_build.stamp
 ifeq (true,$(BUILD_WASM))
 	debian/scripts/build-wit-bindgen.sh 0.39.0 vendor/wit-bindgen-rt-0.39.0/src 1
-	debian/scripts/build-wit-bindgen.sh 0.51.0 vendor/wit-bindgen-0.51.0/src/rt
 	debian/scripts/build-wit-bindgen.sh 0.57.1 vendor/wit-bindgen-0.57.1/src/rt
 	debian/scripts/build-wit-bindgen.sh 0.57.1 library/vendor/wit-bindgen-0.57.1/src/rt
 	$(RUSTBUILD) build $(RUSTBUILD_FLAGS) \

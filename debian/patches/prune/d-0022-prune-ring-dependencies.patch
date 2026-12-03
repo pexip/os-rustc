@@ -12,7 +12,7 @@ Forwarded: not-needed
 Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
 ---
  vendor/hyper-rustls-0.27.9/Cargo.toml    | 1 -
- vendor/rustls-0.23.40/Cargo.toml         | 8 --------
+ vendor/rustls-0.23.41/Cargo.toml         | 8 --------
  vendor/rustls-webpki-0.103.13/Cargo.toml | 7 -------
  vendor/tokio-rustls-0.26.4/Cargo.toml    | 1 -
  4 files changed, 17 deletions(-)
@@ -29,10 +29,10 @@ index af76ce8..ead34ec 100644
  tls12 = [
      "tokio-rustls/tls12",
      "rustls/tls12",
-diff --git a/vendor/rustls-0.23.40/Cargo.toml b/vendor/rustls-0.23.40/Cargo.toml
-index 6262e3d..eccf70d 100644
---- a/vendor/rustls-0.23.40/Cargo.toml
-+++ b/vendor/rustls-0.23.40/Cargo.toml
+diff --git a/vendor/rustls-0.23.41/Cargo.toml b/vendor/rustls-0.23.41/Cargo.toml
+index 36e26b1..eb3928f 100644
+--- a/vendor/rustls-0.23.41/Cargo.toml
++++ b/vendor/rustls-0.23.41/Cargo.toml
 @@ -85,10 +85,6 @@ read_buf = [
      "rustversion",
      "std",

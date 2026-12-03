@@ -14,10 +14,10 @@ Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/bootstrap/src/core/build_steps/test.rs b/src/bootstrap/src/core/build_steps/test.rs
-index c28fe4a..bbb322d 100644
+index a2d05f8..5f12200 100644
 --- a/src/bootstrap/src/core/build_steps/test.rs
 +++ b/src/bootstrap/src/core/build_steps/test.rs
-@@ -1427,7 +1427,8 @@ HELP: to skip test's attempt to check tidiness, pass `--skip src/tools/tidy` to
+@@ -1656,7 +1656,8 @@ HELP: to skip test's attempt to check tidiness, pass `--skip src/tools/tidy` to
              eprintln!(
                  "x.py completions were changed; run `x.py run generate-completions` to update them"
              );

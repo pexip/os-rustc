@@ -32,18 +32,18 @@ index 8cef9e0..8e1e936c 100644
  llvm_enzyme = ['rustc_driver_impl/llvm_enzyme']
  llvm_offload = ['rustc_driver_impl/llvm_offload']
 diff --git a/src/tools/rust-analyzer/crates/profile/Cargo.toml b/src/tools/rust-analyzer/crates/profile/Cargo.toml
-index 048d3776..968dbb2 100644
+index 2cffb26..ce3bfcc 100644
 --- a/src/tools/rust-analyzer/crates/profile/Cargo.toml
 +++ b/src/tools/rust-analyzer/crates/profile/Cargo.toml
-@@ -14,7 +14,6 @@ doctest = false
+@@ -13,7 +13,6 @@ rust-version.workspace = true
+ doctest = false
  
  [dependencies]
- cfg-if = "1.0.1"
 -jemalloc-ctl = { version = "0.5.4", package = "tikv-jemalloc-ctl", optional = true }
  
  [target.'cfg(all(target_os = "linux", not(target_env = "ohos"), any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
  perf-event = "=0.4.8"
-@@ -30,7 +29,6 @@ windows-sys = { version = "0.61", features = [
+@@ -29,7 +28,6 @@ windows-sys = { version = "0.61", features = [
  
  [features]
  cpu_profiler = []

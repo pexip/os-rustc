@@ -9,7 +9,7 @@ Bug: https://github.com/rust-lang/rust/issues/89607
  2 files changed, 2 insertions(+)
 
 diff --git a/library/alloctests/tests/arc.rs b/library/alloctests/tests/arc.rs
-index a562041..521e4e5 100644
+index 4b4d178..5a20c4e 100644
 --- a/library/alloctests/tests/arc.rs
 +++ b/library/alloctests/tests/arc.rs
 @@ -122,6 +122,7 @@ const SHARED_ITER_MAX: u16 = 100;
@@ -21,7 +21,7 @@ index a562041..521e4e5 100644
  fn shared_from_iter_normal() {
      // Exercise the base implementation for non-`TrustedLen` iterators.
 diff --git a/library/alloctests/tests/rc.rs b/library/alloctests/tests/rc.rs
-index 5be0e8f..7b3b2ab 100644
+index 0417206..7b92839 100644
 --- a/library/alloctests/tests/rc.rs
 +++ b/library/alloctests/tests/rc.rs
 @@ -119,6 +119,7 @@ const SHARED_ITER_MAX: u16 = 100;

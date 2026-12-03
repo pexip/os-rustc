@@ -8,7 +8,6 @@ Forwarded: not-needed
  src/bootstrap/src/lib.rs                           | 22 ++--------------------
  .../remap_path_prefix/issue-73167-remap-std.rs     |  2 +-
  tests/run-make/remap-path-prefix-std/rmake.rs      |  2 +-
- tests/rustdoc-ui/ice-bug-report-url.rs             |  2 +-
  tests/rustdoc-ui/track-diagnostics.rs              |  1 +
  tests/ui/extern/extern-types-field-offset.rs       |  1 +
  tests/ui/hygiene/panic-location.rs                 |  1 +
@@ -29,10 +28,10 @@ Forwarded: not-needed
  tests/ui/track-diagnostics/track4.rs               |  1 +
  tests/ui/track-diagnostics/track5.rs               |  1 +
  tests/ui/track-diagnostics/track6.rs               |  1 +
- 24 files changed, 37 insertions(+), 37 deletions(-)
+ 23 files changed, 36 insertions(+), 36 deletions(-)
 
 diff --git a/src/bootstrap/src/lib.rs b/src/bootstrap/src/lib.rs
-index fd3e88e..3fa7a90 100644
+index 2231e08..8df0016 100644
 --- a/src/bootstrap/src/lib.rs
 +++ b/src/bootstrap/src/lib.rs
 @@ -1236,27 +1236,9 @@ impl Build {
@@ -90,19 +89,6 @@ index bf8bdf0..46219a4 100644
 +        .assert_stdout_contains_regex("/usr/src/rustc-[^/]+/")
          .assert_stdout_not_contains(source_root().to_string_lossy());
  }
-diff --git a/tests/rustdoc-ui/ice-bug-report-url.rs b/tests/rustdoc-ui/ice-bug-report-url.rs
-index 2e384fa..f31ea3f 100644
---- a/tests/rustdoc-ui/ice-bug-report-url.rs
-+++ b/tests/rustdoc-ui/ice-bug-report-url.rs
-@@ -4,7 +4,7 @@
- 
- //@ normalize-stderr: "note: compiler flags.*\n\n" -> ""
- //@ normalize-stderr: "note: rustc.*running on.*" -> "note: rustc {version} running on {platform}"
--//@ normalize-stderr: "thread.*panicked at compiler.*" -> ""
-+//@ normalize-stderr: "thread.*panicked at /.*compiler.*" -> ""
- //@ normalize-stderr: " +\d{1,}: .*\n" -> ""
- //@ normalize-stderr: " + at .*\n" -> ""
- //@ normalize-stderr: ".*note: Some details are omitted.*\n" -> ""
 diff --git a/tests/rustdoc-ui/track-diagnostics.rs b/tests/rustdoc-ui/track-diagnostics.rs
 index f7f0c98..5d649e4 100644
 --- a/tests/rustdoc-ui/track-diagnostics.rs
@@ -152,11 +138,11 @@ index 047ceaa..d1f742a 100644
  
  #![feature(custom_mir, core_intrinsics)]
 diff --git a/tests/ui/mir/lint/storage-live.stderr b/tests/ui/mir/lint/storage-live.stderr
-index c8d0731..ea93e75 100644
+index 8520bec..c35789a 100644
 --- a/tests/ui/mir/lint/storage-live.stderr
 +++ b/tests/ui/mir/lint/storage-live.stderr
 @@ -1,12 +1,12 @@
- error: internal compiler error: broken MIR in Item(DefId(0:8 ~ storage_live[HASH]::multiple_storage)) (after pass CheckForceInline) at bb0[1]:
+ error: internal compiler error: broken MIR in Item(DefId(0:8 ~ storage_live[HASH]::multiple_storage)) (after pass LintAndRemoveUninhabited) at bb0[1]:
                                  StorageLive(_1) which already has storage here
 -  --> $DIR/storage-live.rs:22:13
 +  --> $DIR/storage-live.rs:23:13
@@ -291,7 +277,7 @@ index b8b33e3..8eb7ea5 100644
  error: aborting due to 2 previous errors
  
 diff --git a/tests/ui/resolve/proc_macro_generated_packed.rs b/tests/ui/resolve/proc_macro_generated_packed.rs
-index e35f509..0b6086a 100644
+index a817589..c777ed8 100644
 --- a/tests/ui/resolve/proc_macro_generated_packed.rs
 +++ b/tests/ui/resolve/proc_macro_generated_packed.rs
 @@ -8,6 +8,7 @@

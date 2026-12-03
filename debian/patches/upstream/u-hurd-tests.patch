@@ -21,10 +21,10 @@ Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
  7 files changed, 16 insertions(+), 2 deletions(-)
 
 diff --git a/src/tools/compiletest/src/directives/directive_names.rs b/src/tools/compiletest/src/directives/directive_names.rs
-index fb795c6..2e60280 100644
+index 7c4469a..52aacca 100644
 --- a/src/tools/compiletest/src/directives/directive_names.rs
 +++ b/src/tools/compiletest/src/directives/directive_names.rs
-@@ -80,6 +80,7 @@ pub(crate) const KNOWN_DIRECTIVE_NAMES: &[&str] = &[
+@@ -81,6 +81,7 @@ pub(crate) const KNOWN_DIRECTIVE_NAMES: &[&str] = &[
      "ignore-gnu",
      "ignore-haiku",
      "ignore-horizon",
@@ -32,7 +32,7 @@ index fb795c6..2e60280 100644
      "ignore-i586",
      "ignore-i686-pc-windows-gnu",
      "ignore-i686-pc-windows-msvc",
-@@ -322,5 +323,6 @@ pub(crate) const KNOWN_HTMLDOCCK_DIRECTIVE_NAMES: &[&str] = &[
+@@ -326,5 +327,6 @@ pub(crate) const KNOWN_HTMLDOCCK_DIRECTIVE_NAMES: &[&str] = &[
      "!snapshot",
  ];
  
@@ -42,7 +42,7 @@ index fb795c6..2e60280 100644
 +    "count", "!count", "has", "!has", "is", "!is", "ismany", "!ismany", "set", "!set",
 +];
 diff --git a/src/tools/compiletest/src/directives/tests.rs b/src/tools/compiletest/src/directives/tests.rs
-index bc016cf..5cc2a6a 100644
+index 65d7b53..cf3805d 100644
 --- a/src/tools/compiletest/src/directives/tests.rs
 +++ b/src/tools/compiletest/src/directives/tests.rs
 @@ -364,6 +364,7 @@ fn ignore_target() {

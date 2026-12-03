@@ -1,0 +1,51 @@
+From: Samuel Thibault <samuel.thibault@ens-lyon.org>
+Date: Sun, 25 Oct 2026 04:50:40 +0000
+Subject: Test(lib/sync): Fix `test_rwlock_max_readers` for 32bit
+ architectures
+
+962e9e2aab0d ("Fix `test_rwlock_max_readers` for x86 Win7") detected the
+issue but fixed it only for windows.
+
+As mentioned in the comment above the test, with the queue implementation,
+the counter for the number of threads has 4 bits reserved for management. On
+64bit platforms, there are still ample room for u32::MAX readers, but on 32b
+platforms, only 2^28-1 readers can fit. We can still test u32::MAX readers
+on 64b platforms, thus keeping the min with usize::MAX >> 4.
+
+Fixes 83a7a4ad74ad ("Clarified docs in std::sync::RwLock and added a test
+that checks if we can reach max reader")
+
+Signed-off-by: Samuel Thibault <samuel.thibault@ens-lyon.org>
+Forwarded: https://github.com/rust-lang/rust/pull/164764
+Closes: #1152056
+---
+ library/std/tests/sync/rwlock.rs | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/library/std/tests/sync/rwlock.rs b/library/std/tests/sync/rwlock.rs
+index 7369d67..0bc5f62 100644
+--- a/library/std/tests/sync/rwlock.rs
++++ b/library/std/tests/sync/rwlock.rs
+@@ -923,16 +923,16 @@ fn test_rwlock_max_readers() {
+         },
+         any(
+             target_family = "unix",
+-            all(target_os = "windows", target_vendor = "win7", target_pointer_width = "64"),
++            all(target_os = "windows", target_vendor = "win7"),
+             all(target_vendor = "fortanix", target_env = "sgx"),
+             target_os = "xous",
+             target_os = "teeos",
+         ) => {
+-            u32::MAX
+-        },
+-        // Otherwise a form of deadlock is observed.
+-        all(target_os = "windows", target_vendor = "win7", target_pointer_width = "32") => {
+-            (1 << 28) - 1
++            if usize::BITS - 4 > u32::BITS {
++                u32::MAX
++            } else {
++                (usize::MAX >> 4) as u32
++            }
+         },
+         target_os = "solid_asp3" => {
+             (1 << 30)

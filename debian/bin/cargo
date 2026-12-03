@@ -141,16 +141,17 @@ debug = true
 
     return 0
 
-def install(destdir, cratespec, host_rust_type, crate_in_registry, install_prefix, *args):
+def install(destdir, cratespec, host_rust_type, crate_in_registry, override_path, install_prefix, *args):
     crate, version = cratespec.rsplit("_", 1)
     log(f"installing into destdir '{destdir}' prefix '{install_prefix}'")
     install_target = destdir + install_prefix
+    install_path = override_path if override_path else in_cwd()
     logrun(["env", "RUST_BACKTRACE=1",
         # set CARGO_TARGET_DIR so build products are saved in target/
         # normally `cargo install` deletes them when it exits
         "CARGO_TARGET_DIR=" + in_cwd("target"),
         "/usr/bin/cargo"] + list(args) +
-        ([crate, "--vers", version] if crate_in_registry else ["--path", in_cwd()]) +
+        ([crate, "--vers", version] if crate_in_registry else ["--path", install_path]) +
         ["--root", install_target], check=True)
     logrun(["rm", "-f", "%s/.crates.toml" % install_target])
     logrun(["rm", "-f", "%s/.crates2.json" % install_target])
@@ -269,6 +270,7 @@ def main(*args):
             os.environ["DEB_CARGO_CRATE"],
             host_rust_type,
             os.getenv("DEB_CARGO_CRATE_IN_REGISTRY", "") == "1",
+            os.getenv("DEB_CARGO_INSTALL_PATH", ""),
             os.getenv("DEB_CARGO_INSTALL_PREFIX", "/usr"),
             *newargs)
     else:

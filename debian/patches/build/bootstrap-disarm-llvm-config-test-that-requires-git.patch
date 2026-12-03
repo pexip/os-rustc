@@ -13,7 +13,7 @@ Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
  3 files changed, 10 insertions(+)
 
 diff --git a/src/bootstrap/src/core/builder/tests.rs b/src/bootstrap/src/core/builder/tests.rs
-index 618129e..ffeb79e 100644
+index 176a61b..2a6b833 100644
 --- a/src/bootstrap/src/core/builder/tests.rs
 +++ b/src/bootstrap/src/core/builder/tests.rs
 @@ -432,6 +432,9 @@ fn test_prebuilt_llvm_config_path_resolution() {
@@ -27,10 +27,10 @@ index 618129e..ffeb79e 100644
          r#"
              [llvm]
 diff --git a/src/bootstrap/src/core/config/tests.rs b/src/bootstrap/src/core/config/tests.rs
-index c281aa9..de8c977 100644
+index 89046c0..d03b9d5 100644
 --- a/src/bootstrap/src/core/config/tests.rs
 +++ b/src/bootstrap/src/core/config/tests.rs
-@@ -44,6 +44,8 @@ fn download_ci_llvm() {
+@@ -45,6 +45,8 @@ fn download_ci_llvm() {
      let config = TestCtx::new().config("check").create_config();
      assert!(!config.llvm_from_ci);
  
@@ -39,7 +39,7 @@ index c281aa9..de8c977 100644
      // this doesn't make sense, as we are overriding it later.
      let if_unchanged_config = TestCtx::new()
          .config("check")
-@@ -429,6 +431,7 @@ fn check_rustc_if_unchanged_paths() {
+@@ -439,6 +441,7 @@ fn check_rustc_if_unchanged_paths() {
          .collect();
  
      for p in normalised_allowed_paths {
@@ -47,7 +47,7 @@ index c281aa9..de8c977 100644
          assert!(config.src.join(p).exists(), "{p} doesn't exist.");
      }
  }
-@@ -497,6 +500,8 @@ fn test_exclude() {
+@@ -507,6 +510,8 @@ fn test_exclude() {
  
  #[test]
  fn test_ci_flag() {

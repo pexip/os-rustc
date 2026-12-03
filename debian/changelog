@@ -1,3 +1,21 @@
+rustc (1.98.1+dfsg1-1) unstable; urgency=medium
+
+  [ Samuel Thibault ]
+  * fix hurd-i386 test (Closes: #1152056)
+
+  [ Reuben Roessler ]
+  * cargo wrapper: allow overriding the installation path for virtual manifests
+    (Closes: #1148581)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 10 Nov 2026 16:59:19 +0100
+
+rustc (1.98.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * rust-lldb: drop lldb_command, gone upstream
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 23 Oct 2026 13:58:45 +0200
+
 rustc (1.97.1+dfsg1-1~bpo13+1+deb13u0+pexip25u1) pexip-trixie; urgency=medium
 
   * New upstream release

@@ -10,10 +10,10 @@ Forwarded: not-needed
  1 file changed, 12 insertions(+)
 
 diff --git a/src/bootstrap/src/core/builder/cargo.rs b/src/bootstrap/src/core/builder/cargo.rs
-index e5ace94..f521d17 100644
+index f1c0619..5c7d665 100644
 --- a/src/bootstrap/src/core/builder/cargo.rs
 +++ b/src/bootstrap/src/core/builder/cargo.rs
-@@ -772,6 +772,18 @@ impl Builder<'_> {
+@@ -799,6 +799,18 @@ impl Builder<'_> {
              hostflags.arg("--cfg=bootstrap");
          }
  

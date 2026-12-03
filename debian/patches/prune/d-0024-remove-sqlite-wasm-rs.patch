@@ -7,29 +7,54 @@ Content-Transfer-Encoding: 8bit
 
 Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
 ---
- vendor/rusqlite-0.39.0/Cargo.toml | 5 -----
- 1 file changed, 5 deletions(-)
+ vendor/rusqlite-0.40.1/Cargo.toml | 13 +------------
+ 1 file changed, 1 insertion(+), 12 deletions(-)
 
-diff --git a/vendor/rusqlite-0.39.0/Cargo.toml b/vendor/rusqlite-0.39.0/Cargo.toml
-index aa1fc2c..008b602 100644
---- a/vendor/rusqlite-0.39.0/Cargo.toml
-+++ b/vendor/rusqlite-0.39.0/Cargo.toml
-@@ -75,7 +75,6 @@ backup = []
+diff --git a/vendor/rusqlite-0.40.1/Cargo.toml b/vendor/rusqlite-0.40.1/Cargo.toml
+index c1dbe26..b8070a9 100644
+--- a/vendor/rusqlite-0.40.1/Cargo.toml
++++ b/vendor/rusqlite-0.40.1/Cargo.toml
+@@ -76,7 +76,6 @@ backup = []
  blob = []
  buildtime_bindgen = [
-     "libsqlite3-sys/buildtime_bindgen",
--    "sqlite-wasm-rs/bindgen",
+     "libsqlite3-sys?/buildtime_bindgen",
+-    "sqlite-wasm-rs?/bindgen",
  ]
- cache = ["hashlink"]
- collation = []
-@@ -290,10 +289,6 @@ features = ["js"]
+ bundled = [
+     "libsqlite3-sys?/bundled",
+@@ -105,11 +104,10 @@ csvtab = [
+ ]
+ default = [
+     "cache",
+-    "ffi-sqlite-wasm-rs",
+ ]
+ extra_check = []
+ fallible_uint = []
+-ffi-sqlite-wasm-rs = ["dep:sqlite-wasm-rs"]
++ffi-sqlite-wasm-rs = []
+ functions = []
+ hooks = []
+ i128_blob = []
+@@ -326,11 +324,6 @@ default-features = false
+ version = "0.38.1"
  optional = true
- default-features = false
  
 -[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies.sqlite-wasm-rs]
 -version = "0.5.1"
+-optional = true
 -default-features = false
 -
  [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies.time]
  version = "0.3.47"
  features = ["wasm-bindgen"]
+@@ -345,10 +338,6 @@ optional = true
+ version = "0.4"
+ features = ["wasm_js"]
+ 
+-[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies.sqlite-wasm-rs]
+-version = "0.5.1"
+-default-features = false
+-
+ [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies.uuid]
+ version = "1.0"
+ features = ["js"]

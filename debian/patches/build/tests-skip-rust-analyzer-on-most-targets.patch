@@ -17,10 +17,10 @@ Signed-off-by: Fabian Grünbichler <debian@fabian.gruenbichler.email>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/bootstrap/src/core/build_steps/test.rs b/src/bootstrap/src/core/build_steps/test.rs
-index bbb322d..1d40a7f 100644
+index 5f12200..3a16f4f 100644
 --- a/src/bootstrap/src/core/build_steps/test.rs
 +++ b/src/bootstrap/src/core/build_steps/test.rs
-@@ -478,7 +478,8 @@ impl Step for RustAnalyzer {
+@@ -493,7 +493,8 @@ impl Step for RustAnalyzer {
  
          // FIXME: eventually, we should probably reduce the amount of target tuple substring
          // matching in bootstrap.

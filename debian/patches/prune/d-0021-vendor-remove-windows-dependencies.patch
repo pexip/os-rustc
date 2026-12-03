@@ -24,43 +24,43 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  vendor/anstream-0.6.21/Cargo.toml.orig        |   3 +-
  vendor/anstream-1.0.0/Cargo.toml              |   6 --
  vendor/anstyle-query-1.1.5/Cargo.toml         |   7 --
- vendor/chrono-0.4.42/Cargo.toml               |   9 --
+ vendor/chrono-0.4.44/Cargo.toml               |   6 --
  vendor/colored-3.1.1/Cargo.toml               |   7 --
  vendor/console-0.16.3/Cargo.toml              |  12 ---
- vendor/ctrlc-3.5.1/Cargo.toml                 |  18 ----
- vendor/curl-0.4.49/Cargo.toml                 |  15 ----
- vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml |   6 --
+ vendor/ctrlc-3.5.2/Cargo.toml                 |  21 -----
+ vendor/curl-0.4.50/Cargo.toml                 |  11 ---
+ vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml |   6 --
  vendor/dirs-sys-0.5.0/Cargo.toml              |   9 --
  vendor/dlmalloc-0.2.13/Cargo.toml             |   9 --
  vendor/env_logger-0.11.8/Cargo.toml           |   2 +-
  vendor/errno-0.3.14/Cargo.toml                |   7 --
- vendor/gix-discover-0.51.0/Cargo.toml         |   6 --
- vendor/gix-path-0.12.0/Cargo.toml             |  11 ---
- vendor/gix-sec-0.14.0/Cargo.toml              |  13 ---
+ vendor/gix-discover-0.53.0/Cargo.toml         |   6 --
+ vendor/gix-path-0.12.1/Cargo.toml             |  11 ---
+ vendor/gix-sec-0.14.1/Cargo.toml              |  13 ---
  vendor/home-0.5.12/Cargo.toml                 |   8 --
  vendor/hyper-util-0.1.20/Cargo.toml           |  10 ---
- vendor/iana-time-zone-0.1.64/Cargo.toml       |  12 ---
- vendor/ignore-0.4.25/Cargo.toml               |   3 -
- vendor/io-close-0.3.7/Cargo.toml              |   3 -
- vendor/is_executable-1.0.5/Cargo.toml         |   3 -
- vendor/jiff-0.2.24/Cargo.toml                 |  10 ---
+ vendor/iana-time-zone-0.1.65/Cargo.toml       |  12 ---
+ vendor/ignore-0.4.26/Cargo.toml               |   3 -
+ vendor/is-terminal-0.4.17/Cargo.toml          |  14 ----
+ vendor/is_executable-1.0.6/Cargo.toml         |   4 -
+ vendor/jiff-0.2.31/Cargo.toml                 |   5 --
  vendor/jobserver-0.1.34/Cargo.toml            |   3 -
  vendor/libloading-0.8.9/Cargo.toml            |   7 --
  vendor/libloading-0.9.0/Cargo.toml            |   7 --
- vendor/mio-1.2.0/Cargo.toml                   |  16 ----
+ vendor/libssh2-sys-0.3.2/Cargo.toml           |   3 -
+ vendor/mio-1.2.1/Cargo.toml                   |  16 ----
  vendor/notify-8.2.0/Cargo.toml                |  14 ----
  vendor/nu-ansi-term-0.50.3/Cargo.toml         |  10 ---
- vendor/opener-0.8.4/Cargo.toml                |  11 ---
- vendor/os_info-3.14.0/Cargo.toml              |  34 --------
+ vendor/opener-0.8.5/Cargo.toml                |  12 ---
+ vendor/os_info-3.15.0/Cargo.toml              |  34 --------
  vendor/page_size-0.6.0/Cargo.toml             |   4 -
  vendor/parking_lot_core-0.9.12/Cargo.toml     |   2 -
  vendor/portable-atomic-1.13.1/Cargo.toml      |   6 --
- vendor/process-wrap-8.2.1/Cargo.toml          |  12 ---
- vendor/rusqlite-0.39.0/Cargo.toml             |  28 -------
+ vendor/process-wrap-9.1.0/Cargo.toml          |  12 ---
  vendor/rustix-1.1.4/Cargo.toml                |  15 ----
  vendor/same-file-1.0.6/Cargo.toml             |   2 -
- vendor/snapbox-1.2.1/Cargo.toml               |   6 --
- vendor/socket2-0.6.3/Cargo.toml               |  12 ---
+ vendor/snapbox-1.2.2/Cargo.toml               |   6 --
+ vendor/socket2-0.6.4/Cargo.toml               |  12 ---
  vendor/stacker-0.1.21/Cargo.toml              |   7 --
  vendor/sysinfo-0.39.2/Cargo.toml              | 113 --------------------------
  vendor/tempfile-3.27.0/Cargo.toml             |   6 --
@@ -68,10 +68,10 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  vendor/termcolor-1.4.1/Cargo.toml             |   3 -
  vendor/terminal_size-0.4.4/Cargo.toml         |   7 --
  vendor/termize-0.2.1/Cargo.toml               |   7 --
- vendor/tokio-1.52.1/Cargo.toml                |  20 -----
+ vendor/tokio-1.52.3/Cargo.toml                |  20 -----
  vendor/walkdir-2.5.0/Cargo.toml               |   3 -
- vendor/wasm-component-ld-0.5.22/Cargo.toml    |   7 --
- 51 files changed, 2 insertions(+), 564 deletions(-)
+ vendor/wasm-component-ld-0.5.25/Cargo.toml    |   7 --
+ 51 files changed, 2 insertions(+), 543 deletions(-)
 
 diff --git a/vendor/anstream-0.6.21/Cargo.toml b/vendor/anstream-0.6.21/Cargo.toml
 index 7c4249d..82d233f 100644
@@ -158,10 +158,10 @@ index 1268520..012d9be 100644
  [lints.clippy]
  bool_assert_comparison = "allow"
  branches_sharing_code = "allow"
-diff --git a/vendor/chrono-0.4.42/Cargo.toml b/vendor/chrono-0.4.42/Cargo.toml
-index cc69ee3..9ecc19d 100644
---- a/vendor/chrono-0.4.42/Cargo.toml
-+++ b/vendor/chrono-0.4.42/Cargo.toml
+diff --git a/vendor/chrono-0.4.44/Cargo.toml b/vendor/chrono-0.4.44/Cargo.toml
+index 754812a..df035b3 100644
+--- a/vendor/chrono-0.4.44/Cargo.toml
++++ b/vendor/chrono-0.4.44/Cargo.toml
 @@ -58,7 +58,6 @@ features = ["serde"]
  __internal_bench = []
  alloc = []
@@ -170,7 +170,7 @@ index cc69ee3..9ecc19d 100644
      "iana-time-zone",
      "now",
  ]
-@@ -95,7 +94,6 @@ wasmbind = [
+@@ -99,7 +98,6 @@ wasmbind = [
      "wasm-bindgen",
      "js-sys",
  ]
@@ -178,7 +178,7 @@ index cc69ee3..9ecc19d 100644
  
  [lib]
  name = "chrono"
-@@ -164,10 +162,3 @@ version = "0.3"
+@@ -175,7 +173,3 @@ version = "0.3"
  version = "0.1.45"
  features = ["fallback"]
  optional = true
@@ -186,9 +186,6 @@ index cc69ee3..9ecc19d 100644
 -[target."cfg(windows)".dependencies.windows-link]
 -version = "0.2"
 -optional = true
--
--[target."cfg(windows)".dev-dependencies.windows-bindgen]
--version = "0.63"
 diff --git a/vendor/colored-3.1.1/Cargo.toml b/vendor/colored-3.1.1/Cargo.toml
 index c2eb4e4..62bfdf9 100644
 --- a/vendor/colored-3.1.1/Cargo.toml
@@ -227,12 +224,19 @@ index 03c5fee..96f0c61 100644
 -    "Win32_Storage_FileSystem",
 -    "Win32_UI_Input_KeyboardAndMouse",
 -]
-diff --git a/vendor/ctrlc-3.5.1/Cargo.toml b/vendor/ctrlc-3.5.1/Cargo.toml
-index dd42131..4bb0f09 100644
---- a/vendor/ctrlc-3.5.1/Cargo.toml
-+++ b/vendor/ctrlc-3.5.1/Cargo.toml
-@@ -76,21 +76,3 @@ version = "0.3"
- version = "0.30"
+diff --git a/vendor/ctrlc-3.5.2/Cargo.toml b/vendor/ctrlc-3.5.2/Cargo.toml
+index d1a4132..7bc4db3 100644
+--- a/vendor/ctrlc-3.5.2/Cargo.toml
++++ b/vendor/ctrlc-3.5.2/Cargo.toml
+@@ -69,28 +69,7 @@ harness = false
+ [dev-dependencies.signal-hook]
+ version = "0.3"
+ 
+-[target.'cfg(target_vendor = "apple")'.dependencies.dispatch2]
+-version = "0.3"
+-
+ [target."cfg(unix)".dependencies.nix]
+ version = "0.31"
  features = ["signal"]
  default-features = false
 -
@@ -253,22 +257,11 @@ index dd42131..4bb0f09 100644
 -    "Win32_System_IO",
 -    "Win32_System_Console",
 -]
-diff --git a/vendor/curl-0.4.49/Cargo.toml b/vendor/curl-0.4.49/Cargo.toml
-index e491ab9..124295b 100644
---- a/vendor/curl-0.4.49/Cargo.toml
-+++ b/vendor/curl-0.4.49/Cargo.toml
-@@ -49,10 +49,6 @@ ssl = [
- static-curl = ["curl-sys/static-curl"]
- static-ssl = ["curl-sys/static-ssl"]
- upkeep_7_62_0 = ["curl-sys/upkeep_7_62_0"]
--windows-static-ssl = [
--    "static-curl",
--    "curl-sys/windows-static-ssl",
--]
- zlib-ng-compat = [
-     "curl-sys/zlib-ng-compat",
-     "static-curl",
-@@ -145,14 +141,3 @@ optional = true
+diff --git a/vendor/curl-0.4.50/Cargo.toml b/vendor/curl-0.4.50/Cargo.toml
+index c83a5eb..ab2fe21 100644
+--- a/vendor/curl-0.4.50/Cargo.toml
++++ b/vendor/curl-0.4.50/Cargo.toml
+@@ -145,14 +145,3 @@ optional = true
  [target."cfg(all(unix))".dependencies.openssl-sys]
  version = "0.9.64"
  optional = true
@@ -277,16 +270,16 @@ index e491ab9..124295b 100644
 -version = "0.1.13"
 -
 -[target.'cfg(target_env = "msvc")'.dependencies.windows-sys]
--version = "0.59"
+-version = ">=0.59.0, <0.62.0"
 -features = [
 -    "Win32_Foundation",
 -    "Win32_System_LibraryLoader",
 -    "Win32_Security_Cryptography",
 -]
-diff --git a/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml b/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
-index 5b083ec..b5dac39 100644
---- a/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
-+++ b/vendor/curl-sys-0.4.88+curl-8.20.0/Cargo.toml
+diff --git a/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml b/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
+index eb3ae4a..c324fc4 100644
+--- a/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
++++ b/vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml
 @@ -79,9 +79,3 @@ version = "0.3.3"
  version = "0.9.64"
  optional = true
@@ -364,11 +357,11 @@ index ff3dfa9..81a2125 100644
  [lints.rust.unexpected_cfgs]
  level = "warn"
  priority = 0
-diff --git a/vendor/gix-discover-0.51.0/Cargo.toml b/vendor/gix-discover-0.51.0/Cargo.toml
-index 810e097..d1f4d6f 100644
---- a/vendor/gix-discover-0.51.0/Cargo.toml
-+++ b/vendor/gix-discover-0.51.0/Cargo.toml
-@@ -74,12 +74,6 @@ default-features = false
+diff --git a/vendor/gix-discover-0.53.0/Cargo.toml b/vendor/gix-discover-0.53.0/Cargo.toml
+index e0434fb..705b46d 100644
+--- a/vendor/gix-discover-0.53.0/Cargo.toml
++++ b/vendor/gix-discover-0.53.0/Cargo.toml
+@@ -76,12 +76,6 @@ default-features = false
  [target."cfg(any(unix, windows))".dev-dependencies.tempfile]
  version = "3.26.0"
  
@@ -381,11 +374,11 @@ index 810e097..d1f4d6f 100644
  [lints.clippy]
  bool_to_int_with_if = "allow"
  borrow_as_ptr = "allow"
-diff --git a/vendor/gix-path-0.12.0/Cargo.toml b/vendor/gix-path-0.12.0/Cargo.toml
-index 5e2591d..e09e1c6 100644
---- a/vendor/gix-path-0.12.0/Cargo.toml
-+++ b/vendor/gix-path-0.12.0/Cargo.toml
-@@ -53,17 +53,6 @@ version = "2.0.18"
+diff --git a/vendor/gix-path-0.12.1/Cargo.toml b/vendor/gix-path-0.12.1/Cargo.toml
+index 8d4ef78..2a8ebb1 100644
+--- a/vendor/gix-path-0.12.1/Cargo.toml
++++ b/vendor/gix-path-0.12.1/Cargo.toml
+@@ -54,17 +54,6 @@ version = "2.0.18"
  version = "3.4.0"
  default-features = false
  
@@ -403,16 +396,16 @@ index 5e2591d..e09e1c6 100644
  [lints.clippy]
  bool_to_int_with_if = "allow"
  borrow_as_ptr = "allow"
-diff --git a/vendor/gix-sec-0.14.0/Cargo.toml b/vendor/gix-sec-0.14.0/Cargo.toml
-index 56432b4..4407206 100644
---- a/vendor/gix-sec-0.14.0/Cargo.toml
-+++ b/vendor/gix-sec-0.14.0/Cargo.toml
-@@ -67,19 +67,6 @@ version = "3.26.0"
+diff --git a/vendor/gix-sec-0.14.1/Cargo.toml b/vendor/gix-sec-0.14.1/Cargo.toml
+index d57f64a..b65de32 100644
+--- a/vendor/gix-sec-0.14.1/Cargo.toml
++++ b/vendor/gix-sec-0.14.1/Cargo.toml
+@@ -68,19 +68,6 @@ version = "3.26.0"
  [target."cfg(not(windows))".dependencies.libc]
- version = "0.2.182"
+ version = "0.2.186"
  
 -[target."cfg(windows)".dependencies.gix-path]
--version = "^0.12.0"
+-version = "^0.12.1"
 -
 -[target."cfg(windows)".dependencies.windows-sys]
 -version = "0.61.1"
@@ -471,10 +464,10 @@ index cbb578c..b393dc2 100644
 -[target."cfg(windows)".dependencies.windows-registry]
 -version = ">=0.3, <0.7"
 -optional = true
-diff --git a/vendor/iana-time-zone-0.1.64/Cargo.toml b/vendor/iana-time-zone-0.1.64/Cargo.toml
-index 2020d62..3df4bcd 100644
---- a/vendor/iana-time-zone-0.1.64/Cargo.toml
-+++ b/vendor/iana-time-zone-0.1.64/Cargo.toml
+diff --git a/vendor/iana-time-zone-0.1.65/Cargo.toml b/vendor/iana-time-zone-0.1.65/Cargo.toml
+index 7394491..9309f85 100644
+--- a/vendor/iana-time-zone-0.1.65/Cargo.toml
++++ b/vendor/iana-time-zone-0.1.65/Cargo.toml
 @@ -79,15 +79,3 @@ features = ["js"]
  
  [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
@@ -491,10 +484,10 @@ index 2020d62..3df4bcd 100644
 -
 -[target.'cfg(target_vendor = "apple")'.dependencies.core-foundation-sys]
 -version = "0.8.6"
-diff --git a/vendor/ignore-0.4.25/Cargo.toml b/vendor/ignore-0.4.25/Cargo.toml
-index aaa209a..d117779 100644
---- a/vendor/ignore-0.4.25/Cargo.toml
-+++ b/vendor/ignore-0.4.25/Cargo.toml
+diff --git a/vendor/ignore-0.4.26/Cargo.toml b/vendor/ignore-0.4.26/Cargo.toml
+index 4621df5..6e92b00 100644
+--- a/vendor/ignore-0.4.26/Cargo.toml
++++ b/vendor/ignore-0.4.26/Cargo.toml
 @@ -95,6 +95,3 @@ default-features = false
  
  [dev-dependencies.crossbeam-channel]
@@ -502,52 +495,59 @@ index aaa209a..d117779 100644
 -
 -[target."cfg(windows)".dependencies.winapi-util]
 -version = "0.1.2"
-diff --git a/vendor/io-close-0.3.7/Cargo.toml b/vendor/io-close-0.3.7/Cargo.toml
-index 5e36444..82f9ce5 100644
---- a/vendor/io-close-0.3.7/Cargo.toml
-+++ b/vendor/io-close-0.3.7/Cargo.toml
-@@ -28,6 +28,3 @@ optional = true
- version = "3.1.0"
- [target."cfg(unix)".dependencies.libc]
- version = "0.2.80"
--[target."cfg(windows)".dependencies.winapi]
--version = "0.3.9"
--features = ["handleapi", "std", "winsock2"]
-diff --git a/vendor/is_executable-1.0.5/Cargo.toml b/vendor/is_executable-1.0.5/Cargo.toml
-index 098c6a8..dd2509a 100644
---- a/vendor/is_executable-1.0.5/Cargo.toml
-+++ b/vendor/is_executable-1.0.5/Cargo.toml
-@@ -44,6 +44,3 @@ path = "tests/tests.rs"
+diff --git a/vendor/is-terminal-0.4.17/Cargo.toml b/vendor/is-terminal-0.4.17/Cargo.toml
+index 433c55f..fb2607b 100644
+--- a/vendor/is-terminal-0.4.17/Cargo.toml
++++ b/vendor/is-terminal-0.4.17/Cargo.toml
+@@ -64,17 +64,3 @@ features = ["termios"]
+ [target.'cfg(not(any(windows, target_os = "hermit", target_os = "unknown")))'.dev-dependencies.rustix]
+ version = "1.0.0"
+ features = ["stdio"]
+-
+-[target.'cfg(target_os = "hermit")'.dependencies.hermit-abi]
+-version = "0.5.0"
+-
+-[target."cfg(windows)".dependencies.windows-sys]
+-version = ">=0.52, <0.62"
+-features = [
+-    "Win32_Foundation",
+-    "Win32_Storage_FileSystem",
+-    "Win32_System_Console",
+-]
+-
+-[target."cfg(windows)".dev-dependencies.tempfile]
+-version = "3"
+diff --git a/vendor/is_executable-1.0.6/Cargo.toml b/vendor/is_executable-1.0.6/Cargo.toml
+index 8bc9a73..e7728ee 100644
+--- a/vendor/is_executable-1.0.6/Cargo.toml
++++ b/vendor/is_executable-1.0.6/Cargo.toml
+@@ -43,7 +43,3 @@ path = "tests/tests.rs"
+ 
  [dev-dependencies.diff]
  version = "0.1.10"
- 
+-
 -[target.'cfg(target_os = "windows")'.dependencies.windows-sys]
--version = "0.60"
+-version = ">=0.59, <=0.61"
 -features = ["Win32_Storage_FileSystem"]
-diff --git a/vendor/jiff-0.2.24/Cargo.toml b/vendor/jiff-0.2.24/Cargo.toml
-index d193443..abb2aad 100644
---- a/vendor/jiff-0.2.24/Cargo.toml
-+++ b/vendor/jiff-0.2.24/Cargo.toml
-@@ -98,7 +98,6 @@ std = [
+diff --git a/vendor/jiff-0.2.31/Cargo.toml b/vendor/jiff-0.2.31/Cargo.toml
+index ba7e9f7..fbcdc6d 100644
+--- a/vendor/jiff-0.2.31/Cargo.toml
++++ b/vendor/jiff-0.2.31/Cargo.toml
+@@ -100,7 +100,6 @@ std = [
  tz-fat = ["jiff-static?/tz-fat"]
  tz-system = [
      "std",
--    "dep:windows-sys",
+-    "dep:windows-link",
  ]
  tzdb-concatenated = ["std"]
  tzdb-zoneinfo = ["std"]
-@@ -200,15 +199,6 @@ default-features = false
+@@ -209,10 +208,6 @@ default-features = false
  version = "0.2.4"
  default-features = false
  
--[target."cfg(windows)".dependencies.windows-sys]
--version = ">=0.52.0, <=0.61.*"
--features = [
--    "Win32_Foundation",
--    "Win32_System_Time",
--]
+-[target."cfg(windows)".dependencies.windows-link]
+-version = "0.2.1"
 -optional = true
--default-features = false
 -
  [lints.rust.unexpected_cfgs]
  level = "allow"
@@ -599,10 +599,24 @@ index 6099e85..b590654 100644
  [lints.rust.unexpected_cfgs]
  level = "warn"
  priority = 0
-diff --git a/vendor/mio-1.2.0/Cargo.toml b/vendor/mio-1.2.0/Cargo.toml
-index ed12419..6091e2c 100644
---- a/vendor/mio-1.2.0/Cargo.toml
-+++ b/vendor/mio-1.2.0/Cargo.toml
+diff --git a/vendor/libssh2-sys-0.3.2/Cargo.toml b/vendor/libssh2-sys-0.3.2/Cargo.toml
+index 1b92143..2b10aeb 100644
+--- a/vendor/libssh2-sys-0.3.2/Cargo.toml
++++ b/vendor/libssh2-sys-0.3.2/Cargo.toml
+@@ -53,9 +53,6 @@ version = "1.0.25"
+ [build-dependencies.pkg-config]
+ version = "0.3.11"
+ 
+-[target.'cfg(target_env = "msvc")'.build-dependencies.vcpkg]
+-version = "0.2"
+-
+ [target."cfg(unix)".dependencies.openssl-sys]
+ version = "0.9.35"
+ 
+diff --git a/vendor/mio-1.2.1/Cargo.toml b/vendor/mio-1.2.1/Cargo.toml
+index 338b70e..a18298a 100644
+--- a/vendor/mio-1.2.1/Cargo.toml
++++ b/vendor/mio-1.2.1/Cargo.toml
 @@ -80,8 +80,6 @@ default = ["log"]
  net = []
  os-ext = [
@@ -680,11 +694,11 @@ index 27fad0c..3801b07 100644
 -    "Win32_Security",
 -]
 -package = "windows-sys"
-diff --git a/vendor/opener-0.8.4/Cargo.toml b/vendor/opener-0.8.4/Cargo.toml
-index b2cce4f..12642cd 100644
---- a/vendor/opener-0.8.4/Cargo.toml
-+++ b/vendor/opener-0.8.4/Cargo.toml
-@@ -46,8 +46,6 @@ status = "passively-maintained"
+diff --git a/vendor/opener-0.8.5/Cargo.toml b/vendor/opener-0.8.5/Cargo.toml
+index 8d838d7..7539088 100644
+--- a/vendor/opener-0.8.5/Cargo.toml
++++ b/vendor/opener-0.8.5/Cargo.toml
+@@ -45,8 +45,6 @@ status = "passively-maintained"
  reveal = [
      "dep:url",
      "dep:zbus",
@@ -693,10 +707,11 @@ index b2cce4f..12642cd 100644
  ]
  
  [lib]
-@@ -66,12 +64,3 @@ version = "5"
+@@ -64,13 +62,3 @@ optional = true
+ version = "5"
  features = ["url"]
  optional = true
- 
+-
 -[target."cfg(windows)".dependencies.normpath]
 -version = "1"
 -
@@ -706,13 +721,13 @@ index b2cce4f..12642cd 100644
 -    "Win32_UI_Shell",
 -    "Win32_UI_WindowsAndMessaging",
 -]
-diff --git a/vendor/os_info-3.14.0/Cargo.toml b/vendor/os_info-3.14.0/Cargo.toml
-index e0b2d9d..357de7f 100644
---- a/vendor/os_info-3.14.0/Cargo.toml
-+++ b/vendor/os_info-3.14.0/Cargo.toml
+diff --git a/vendor/os_info-3.15.0/Cargo.toml b/vendor/os_info-3.15.0/Cargo.toml
+index 93ace10..08709dc 100644
+--- a/vendor/os_info-3.15.0/Cargo.toml
++++ b/vendor/os_info-3.15.0/Cargo.toml
 @@ -72,37 +72,3 @@ version = "1"
- [target.'cfg(any(target_os = "aix", target_os = "dragonfly", target_os = "freebsd", target_os = "illumos", target_os = "linux", target_os = "macos", target_os = "netbsd", target_os = "openbsd", target_os = "cygwin"))'.dependencies.nix]
- version = "0.30"
+ [target.'cfg(any(target_os = "aix", target_os = "dragonfly", target_os = "freebsd", target_os = "illumos", target_os = "linux", target_os = "macos", target_os = "netbsd", target_os = "openbsd", target_os = "cygwin", target_os = "hurd"))'.dependencies.nix]
+ version = "0.31"
  features = ["feature"]
 -
 -[target.'cfg(target_os = "android")'.dependencies.android_system_properties]
@@ -790,11 +805,11 @@ index 4aaa0f4..3168734 100644
  
  [lints.clippy]
  all = "warn"
-diff --git a/vendor/process-wrap-8.2.1/Cargo.toml b/vendor/process-wrap-8.2.1/Cargo.toml
-index 43c7d65..a2151d1 100644
---- a/vendor/process-wrap-8.2.1/Cargo.toml
-+++ b/vendor/process-wrap-8.2.1/Cargo.toml
-@@ -44,8 +44,6 @@ all-features = true
+diff --git a/vendor/process-wrap-9.1.0/Cargo.toml b/vendor/process-wrap-9.1.0/Cargo.toml
+index d40af4f..a57e1af 100644
+--- a/vendor/process-wrap-9.1.0/Cargo.toml
++++ b/vendor/process-wrap-9.1.0/Cargo.toml
+@@ -45,8 +45,6 @@ all-features = true
  
  [features]
  creation-flags = [
@@ -804,8 +819,8 @@ index 43c7d65..a2151d1 100644
  default = [
      "creation-flags",
 @@ -57,12 +55,6 @@ default = [
+     "tracing",
  ]
- downcasting = []
  job-object = [
 -    "dep:windows",
 -    "windows/Win32_Security",
@@ -816,67 +831,14 @@ index 43c7d65..a2151d1 100644
  ]
  kill-on-drop = []
  process-group = []
-@@ -144,7 +136,3 @@ features = [
+@@ -148,7 +140,3 @@ features = [
  ]
  optional = true
  default-features = false
 -
 -[target."cfg(windows)".dependencies.windows]
--version = "0.61.1"
+-version = "0.62.2"
 -optional = true
-diff --git a/vendor/rusqlite-0.39.0/Cargo.toml b/vendor/rusqlite-0.39.0/Cargo.toml
-index e8a1dfb..aa1fc2c 100644
---- a/vendor/rusqlite-0.39.0/Cargo.toml
-+++ b/vendor/rusqlite-0.39.0/Cargo.toml
-@@ -55,7 +55,6 @@ rustdoc-args = [
- ]
- 
- [package.metadata.playground]
--features = ["bundled-full"]
- all-features = false
- 
- [badges.appveyor]
-@@ -78,23 +77,6 @@ buildtime_bindgen = [
-     "libsqlite3-sys/buildtime_bindgen",
-     "sqlite-wasm-rs/bindgen",
- ]
--bundled = [
--    "libsqlite3-sys/bundled",
--    "modern_sqlite",
--]
--bundled-full = [
--    "modern-full",
--    "bundled",
--]
--bundled-sqlcipher = [
--    "libsqlite3-sys/bundled-sqlcipher",
--    "bundled",
--]
--bundled-sqlcipher-vendored-openssl = [
--    "libsqlite3-sys/bundled-sqlcipher-vendored-openssl",
--    "bundled-sqlcipher",
--]
--bundled-windows = ["libsqlite3-sys/bundled-windows"]
- cache = ["hashlink"]
- collation = []
- column_decltype = []
-@@ -168,16 +150,6 @@ with-asan = ["libsqlite3-sys/with-asan"]
- name = "rusqlite"
- path = "src/lib.rs"
- 
--[[example]]
--name = "load_extension"
--path = "examples/load_extension.rs"
--required-features = [
--    "load_extension",
--    "bundled",
--    "functions",
--    "trace",
--]
--
- [[example]]
- name = "loadable_extension"
- crate-type = ["cdylib"]
 diff --git a/vendor/rustix-1.1.4/Cargo.toml b/vendor/rustix-1.1.4/Cargo.toml
 index bcf61f1..d28df7a 100644
 --- a/vendor/rustix-1.1.4/Cargo.toml
@@ -913,10 +875,10 @@ index 4f66820..11ef472 100644
  version = "0.3"
 -[target."cfg(windows)".dependencies.winapi-util]
 -version = "0.1.1"
-diff --git a/vendor/snapbox-1.2.1/Cargo.toml b/vendor/snapbox-1.2.1/Cargo.toml
-index 31929b3..f283cc7 100644
---- a/vendor/snapbox-1.2.1/Cargo.toml
-+++ b/vendor/snapbox-1.2.1/Cargo.toml
+diff --git a/vendor/snapbox-1.2.2/Cargo.toml b/vendor/snapbox-1.2.2/Cargo.toml
+index 71ec7be..71f20d1 100644
+--- a/vendor/snapbox-1.2.2/Cargo.toml
++++ b/vendor/snapbox-1.2.2/Cargo.toml
 @@ -84,7 +84,6 @@ cmd = [
      "dep:os_pipe",
      "dep:wait-timeout",
@@ -925,7 +887,7 @@ index 31929b3..f283cc7 100644
  ]
  color = [
      "dep:anstream",
-@@ -222,11 +221,6 @@ version = "1.0.16"
+@@ -223,11 +222,6 @@ version = "1.0.16"
  version = "0.2.183"
  optional = true
  
@@ -937,10 +899,10 @@ index 31929b3..f283cc7 100644
  [lints.clippy]
  bool_assert_comparison = "allow"
  branches_sharing_code = "allow"
-diff --git a/vendor/socket2-0.6.3/Cargo.toml b/vendor/socket2-0.6.3/Cargo.toml
-index fef42c4..16af282 100644
---- a/vendor/socket2-0.6.3/Cargo.toml
-+++ b/vendor/socket2-0.6.3/Cargo.toml
+diff --git a/vendor/socket2-0.6.4/Cargo.toml b/vendor/socket2-0.6.4/Cargo.toml
+index 2e74bfb..1fe6f61 100644
+--- a/vendor/socket2-0.6.4/Cargo.toml
++++ b/vendor/socket2-0.6.4/Cargo.toml
 @@ -79,8 +79,6 @@ allowed_external_types = [
      "libc::*::socklen_t",
      "libc::sa_family_t",
@@ -1205,10 +1167,10 @@ index 275d661..7938768 100644
  [profile.dev]
  opt-level = 0
  lto = false
-diff --git a/vendor/tokio-1.52.1/Cargo.toml b/vendor/tokio-1.52.1/Cargo.toml
-index 576286b..98c679a 100644
---- a/vendor/tokio-1.52.1/Cargo.toml
-+++ b/vendor/tokio-1.52.1/Cargo.toml
+diff --git a/vendor/tokio-1.52.3/Cargo.toml b/vendor/tokio-1.52.3/Cargo.toml
+index 0fd6f46..ada97f8 100644
+--- a/vendor/tokio-1.52.3/Cargo.toml
++++ b/vendor/tokio-1.52.3/Cargo.toml
 @@ -99,11 +99,6 @@ net = [
      "mio/os-ext",
      "mio/net",
@@ -1240,7 +1202,7 @@ index 576286b..98c679a 100644
  ]
  sync = []
  taskdump = ["dep:backtrace"]
-@@ -951,16 +941,6 @@ features = [
+@@ -955,16 +945,6 @@ features = [
  ]
  default-features = false
  
@@ -1271,11 +1233,11 @@ index 4fda2f4..1741677 100644
  [badges.appveyor]
  repository = "BurntSushi/walkdir"
  
-diff --git a/vendor/wasm-component-ld-0.5.22/Cargo.toml b/vendor/wasm-component-ld-0.5.22/Cargo.toml
-index 9fb9e56..d3a75c3 100644
---- a/vendor/wasm-component-ld-0.5.22/Cargo.toml
-+++ b/vendor/wasm-component-ld-0.5.22/Cargo.toml
-@@ -89,10 +89,3 @@ version = "0.246.2"
+diff --git a/vendor/wasm-component-ld-0.5.25/Cargo.toml b/vendor/wasm-component-ld-0.5.25/Cargo.toml
+index 8443697..4404288 100644
+--- a/vendor/wasm-component-ld-0.5.25/Cargo.toml
++++ b/vendor/wasm-component-ld-0.5.25/Cargo.toml
+@@ -89,10 +89,3 @@ version = "0.252.0"
  
  [target."cfg(unix)".dependencies.libc]
  version = "0.2"
