@@ -14,6 +14,7 @@ extern crate quote;
 
 use proc_macro2::TokenStream;
 use quote::ToTokens;
+use syn::spanned::Spanned;
 
 #[proc_macro_attribute]
 pub fn assert_instr(
@@ -50,10 +51,6 @@ pub fn assert_instr(
     // testing for.
     let disable_assert_instr = std::env::var("STDARCH_DISABLE_ASSERT_INSTR").is_ok();
 
-    // Disable dedup guard. Only works if the LLVM MergeFunctions pass is disabled, e.g.
-    // with `-Z merge-functions=disabled` in RUSTFLAGS.
-    let disable_dedup_guard = std::env::var("STDARCH_DISABLE_DEDUP_GUARD").is_ok();
-
     // If instruction tests are disabled avoid emitting this shim at all, just
     // return the original item without our attribute.
     if !cfg!(optimized) || disable_assert_instr {
@@ -69,27 +66,23 @@ pub fn assert_instr(
         &format!("stdarch_test_shim_{name}_{instr_str}"),
         name.span(),
     );
-    let shim_name_ptr = syn::Ident::new(
-        &format!("stdarch_test_shim_{name}_{instr_str}_ptr").to_ascii_uppercase(),
-        name.span(),
-    );
     let mut inputs = Vec::new();
     let mut input_vals = Vec::new();
-    let mut const_vals = Vec::new();
+    let mut param_vals = Vec::new();
     let ret = &func.sig.output;
     for arg in func.sig.inputs.iter() {
         let capture = match *arg {
-            syn::FnArg::Typed(ref c) => c,
+            syn::FnArg::Typed(ref c) => c.to_owned(),
             ref v => panic!(
                 "arguments must not have patterns: `{:?}`",
                 v.clone().into_token_stream()
             ),
         };
-        let ident = match *capture.pat {
-            syn::Pat::Ident(ref i) => &i.ident,
+        let ident = match capture.pat.as_ref() {
+            syn::Pat::Ident(i) => &i.ident.to_owned(),
             _ => panic!("must have bare arguments"),
         };
-        if let Some((_, tokens)) = invoc.args.iter().find(|a| *ident == a.0) {
+        if let Some(&(_, ref tokens)) = invoc.args.iter().find(|a| *ident == a.0) {
             input_vals.push(quote! { #tokens });
         } else {
             inputs.push(capture);
@@ -97,18 +90,48 @@ pub fn assert_instr(
         }
     }
     for arg in func.sig.generics.params.iter() {
-        let c = match *arg {
-            syn::GenericParam::Const(ref c) => c,
+        match *arg {
+            syn::GenericParam::Const(ref c) => {
+                if let Some((_, tokens)) = invoc.args.iter().find(|a| c.ident == a.0) {
+                    param_vals.push(quote! { #tokens });
+                } else {
+                    panic!("const generics must have a value for tests");
+                }
+            }
+            syn::GenericParam::Type(ref t) => {
+                if let Some((_, tokens)) = invoc.args.iter().find(|a| t.ident == a.0)
+                    && let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = tokens
+                {
+                    param_vals.push(syn::Token![_](tokens.span()).to_token_stream());
+
+                    let generic_ty_value = syn::TypePath {
+                        qself: qself.clone(),
+                        path: path.clone(),
+                    };
+
+                    // Replace any function arguments that use generic parameters with the
+                    // instantiation provided in the macro invocation.
+                    inputs.iter_mut().for_each(|arg| {
+                        update_type_path(arg.ty.as_mut(), |type_path: &mut syn::TypePath| {
+                            if let Some(syn::PathSegment {
+                                ident: last_ident, ..
+                            }) = type_path.path.segments.last_mut()
+                            {
+                                if *last_ident == t.ident {
+                                    *type_path = generic_ty_value.to_owned()
+                                }
+                            }
+                        })
+                    });
+                } else {
+                    panic!("type generics must have a type for tests");
+                }
+            }
             ref v => panic!(
-                "only const generics are allowed: `{:?}`",
+                "only type and const generics are allowed: `{:?}`",
                 v.clone().into_token_stream()
             ),
         };
-        if let Some((_, tokens)) = invoc.args.iter().find(|a| c.ident == a.0) {
-            const_vals.push(quote! { #tokens });
-        } else {
-            panic!("const generics must have a value for tests");
-        }
     }
 
     let attrs = func
@@ -132,47 +155,21 @@ pub fn assert_instr(
         let target = std::env::var("TARGET").unwrap();
         if target.contains("x86_64") {
             syn::LitStr::new("sysv64", proc_macro2::Span::call_site())
-        } else {
+        } else if target.contains("86") {
             syn::LitStr::new("vectorcall", proc_macro2::Span::call_site())
+        } else {
+            syn::LitStr::new("C", proc_macro2::Span::call_site())
         }
     } else {
         syn::LitStr::new("C", proc_macro2::Span::call_site())
     };
-    let shim_name_str = format!("{shim_name}{assert_name}");
-    let to_test = if disable_dedup_guard {
-        quote! {
-            #attrs
-            #maybe_allow_deprecated
-            #[no_mangle]
-            #[inline(never)]
-            pub unsafe extern #abi fn #shim_name(#(#inputs),*) #ret {
-                #name::<#(#const_vals),*>(#(#input_vals),*)
-            }
-        }
-    } else {
-        quote! {
-
-            const #shim_name_ptr : *const u8 = #shim_name_str.as_ptr();
-
-            #attrs
-            #maybe_allow_deprecated
-            #[no_mangle]
-            #[inline(never)]
-            pub unsafe extern #abi fn #shim_name(#(#inputs),*) #ret {
-                // The compiler in optimized mode by default runs a pass called
-                // "mergefunc" where it'll merge functions that look identical.
-                // Turns out some intrinsics produce identical code and they're
-                // folded together, meaning that one just jumps to another. This
-                // messes up our inspection of the disassembly of this function and
-                // we're not a huge fan of that.
-                //
-                // To thwart this pass and prevent functions from being merged we
-                // generate some code that's hopefully very tight in terms of
-                // codegen but is otherwise unique to prevent code from being
-                // folded.
-                ::stdarch_test::_DONT_DEDUP = #shim_name_ptr;
-                #name::<#(#const_vals),*>(#(#input_vals),*)
-            }
+    let to_test = quote! {
+        #attrs
+        #maybe_allow_deprecated
+        #[unsafe(no_mangle)]
+        #[inline(never)]
+        pub unsafe extern #abi fn #shim_name(#(#inputs),*) #ret {
+            #name::<#(#param_vals),*>(#(#input_vals),*)
         }
     };
 
@@ -182,9 +179,7 @@ pub fn assert_instr(
         fn #assert_name() {
             #to_test
 
-            ::stdarch_test::assert(#shim_name as usize,
-                                   stringify!(#shim_name),
-                                   #instr);
+            ::stdarch_test::assert(#shim_name as usize, stringify!(#shim_name), #instr);
         }
     };
 
@@ -202,7 +197,7 @@ struct Invoc {
 
 impl syn::parse::Parse for Invoc {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
-        use syn::{ext::IdentExt, Token};
+        use syn::{Token, ext::IdentExt};
 
         let mut instr = String::new();
         while !input.is_empty() {
@@ -256,5 +251,25 @@ where
         for item in self.0.clone() {
             item.to_tokens(tokens);
         }
+    }
+}
+
+/// Calls `update` on type paths so that type generics can be replaced with the instantiation from
+/// the attribute.
+fn update_type_path<F>(ty: &mut syn::Type, update: F)
+where
+    F: Fn(&mut syn::TypePath),
+{
+    use syn::Type::*;
+    match ty {
+        Array(syn::TypeArray { elem, .. })
+        | Group(syn::TypeGroup { elem, .. })
+        | Paren(syn::TypeParen { elem, .. })
+        | Ptr(syn::TypePtr { elem, .. })
+        | Reference(syn::TypeReference { elem, .. })
+        | Slice(syn::TypeSlice { elem, .. }) => update_type_path(elem.as_mut(), update),
+        Path(path @ syn::TypePath { .. }) => update(path),
+        Tuple(..) => panic!("tuples and generic types together are not yet supported"),
+        _ => {}
     }
 }

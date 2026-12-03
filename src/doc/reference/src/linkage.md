@@ -1,9 +1,8 @@
+r[link]
 # Linkage
 
-r[link]
-
-> Note: This section is described more in terms of the compiler than of
-> the language.
+> [!NOTE]
+> This section is described more in terms of the compiler than of the language.
 
 r[link.intro]
 The compiler supports various methods to link crates together both
@@ -11,11 +10,11 @@ statically and dynamically. This section will explore the various methods to
 link crates together, and more information about native libraries can be
 found in the [FFI section of the book][ffi].
 
-[ffi]: ../book/ch19-01-unsafe-rust.html#using-extern-functions-to-call-external-code
+[ffi]: ../book/ch20-01-unsafe-rust.html#using-extern-functions-to-call-external-code
 
 r[link.type]
 In one session of compilation, the compiler can generate multiple artifacts
-through the usage of either command line flags or the `crate_type` attribute.
+through the use of either command line flags or the `crate_type` attribute.
 If one or more command line flags are specified, all `crate_type` attributes will
 be ignored in favor of only building the artifacts specified by command line.
 
@@ -166,9 +165,8 @@ In general, `--crate-type=bin` or `--crate-type=lib` should be sufficient for
 all compilation needs, and the other options are just available if more
 fine-grained control is desired over the output format of a crate.
 
-## Static and dynamic C runtimes
-
 r[link.crt]
+## Static and dynamic C runtimes
 
 r[link.crt.intro]
 The standard library in general strives to support both statically linked and
@@ -252,8 +250,10 @@ a statically linked binary on MSVC you would execute:
 RUSTFLAGS='-C target-feature=+crt-static' cargo build --target x86_64-pc-windows-msvc
 ```
 
+r[link.foreign-code]
 ## Mixed Rust and foreign codebases
 
+r[link.foreign-code.foreign-linkers]
 If you are mixing Rust with foreign code (e.g. C, C++) and wish to make a single
 binary containing both types of code, you have two approaches for the final
 binary link:
@@ -269,6 +269,36 @@ binary link:
 
 Passing `rlib`s directly into your foreign linker is currently unsupported.
 
+> [!NOTE]
+> Rust code compiled or linked with a different instance of the Rust runtime counts as "foreign code" for the purpose of this section.
+
+r[link.unwinding]
+### Prohibited linkage and unwinding
+
+r[link.unwinding.intro]
+Panic unwinding can only be used if the binary is built consistently according to the following rules.
+
+r[link.unwinding.potential]
+A Rust artifact is called *potentially unwinding* if any of the following conditions is met:
+- The artifact uses the [`unwind` panic handler][panic.panic_handler].
+- The artifact contains a crate built with the `unwind` [panic strategy] that makes a call to a function using a `-unwind` ABI.
+- The artifact makes a `"Rust"` ABI call to code running in another Rust artifact that has a separate copy of the Rust runtime, and that other artifact is potentially unwinding.
+
+> [!NOTE]
+> This definition captures whether a `"Rust"` ABI call inside a Rust artifact can ever unwind.
+
+r[link.unwinding.prohibited]
+If a Rust artifact is potentially unwinding, then all its crates must be built with the `unwind` [panic strategy]. Otherwise, unwinding can cause undefined behavior.
+
+> [!NOTE]
+> If you are using `rustc` to link, these rules are enforced automatically. If you are *not* using `rustc` to link, you must take care to ensure that unwinding is handled consistently across the entire binary. Linking without `rustc` includes using `dlopen` or similar facilities where linking is done by the system runtime without `rustc` being involved. This can only happen when mixing code with different [`-C panic`] flags, so most users do not have to be concerned about this.
+
+> [!NOTE]
+> To guarantee that a library will be sound (and linkable with `rustc`) regardless of the panic runtime used at link-time, the [`ffi_unwind_calls` lint] may be used. The lint flags any calls to `-unwind` foreign functions or function pointers.
+
 [`cfg` attribute `target_feature` option]: conditional-compilation.md#target_feature
+[`ffi_unwind_calls` lint]: ../rustc/lints/listing/allowed-by-default.html#ffi-unwind-calls
 [configuration option]: conditional-compilation.md
 [procedural macros]: procedural-macros.md
+[panic strategy]: panic.md#panic-strategy
+[`-C panic`]: ../rustc/codegen-options/index.html#panic

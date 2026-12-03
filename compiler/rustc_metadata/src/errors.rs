@@ -2,429 +2,271 @@ use std::io::Error;
 use std::path::{Path, PathBuf};
 
 use rustc_errors::codes::*;
-use rustc_errors::{Diag, DiagCtxtHandle, Diagnostic, EmissionGuarantee, Level};
+use rustc_errors::{Diag, DiagCtxtHandle, Diagnostic, EmissionGuarantee, Level, msg};
 use rustc_macros::{Diagnostic, Subdiagnostic};
 use rustc_span::{Span, Symbol, sym};
 use rustc_target::spec::{PanicStrategy, TargetTuple};
 
-use crate::fluent_generated as fluent;
 use crate::locator::CrateFlavor;
 
 #[derive(Diagnostic)]
-#[diag(metadata_rlib_required)]
-pub struct RlibRequired {
+#[diag(
+    "crate `{$crate_name}` required to be available in rlib format, but was not found in this form"
+)]
+pub(crate) struct RlibRequired {
     pub crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_lib_required)]
-pub struct LibRequired<'a> {
-    pub crate_name: Symbol,
-    pub kind: &'a str,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_rustc_lib_required)]
-#[help]
-pub struct RustcLibRequired<'a> {
+#[diag(
+    "crate `{$crate_name}` required to be available in {$kind} format, but was not found in this form"
+)]
+pub(crate) struct LibRequired<'a> {
     pub crate_name: Symbol,
     pub kind: &'a str,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_crate_dep_multiple)]
-#[help]
-pub struct CrateDepMultiple {
+#[diag(
+    "crate `{$crate_name}` required to be available in {$kind} format, but was not found in this form"
+)]
+#[help("try adding `extern crate rustc_driver;` at the top level of this crate")]
+pub(crate) struct RustcLibRequired<'a> {
+    pub crate_name: Symbol,
+    pub kind: &'a str,
+}
+
+#[derive(Diagnostic)]
+#[diag("cannot satisfy dependencies so `{$crate_name}` only shows up once")]
+#[help("having upstream crates all available in one format will likely make this go away")]
+pub(crate) struct CrateDepMultiple {
     pub crate_name: Symbol,
     #[subdiagnostic]
     pub non_static_deps: Vec<NonStaticCrateDep>,
-    #[subdiagnostic]
-    pub rustc_driver_help: Option<RustcDriverHelp>,
+    #[help("`feature(rustc_private)` is needed to link to the compiler's `rustc_driver` library")]
+    pub rustc_driver_help: bool,
 }
 
 #[derive(Subdiagnostic)]
-#[note(metadata_crate_dep_not_static)]
-pub struct NonStaticCrateDep {
-    pub crate_name: Symbol,
+#[note("`{$sub_crate_name}` was unavailable as a static crate, preventing fully static linking")]
+pub(crate) struct NonStaticCrateDep {
+    /// It's different from `crate_name` in main Diagnostic.
+    pub sub_crate_name: Symbol,
 }
-
-#[derive(Subdiagnostic)]
-#[help(metadata_crate_dep_rustc_driver)]
-pub struct RustcDriverHelp;
 
 #[derive(Diagnostic)]
-#[diag(metadata_two_panic_runtimes)]
-pub struct TwoPanicRuntimes {
+#[diag("cannot link together two panic runtimes: {$prev_name} and {$cur_name}")]
+pub(crate) struct TwoPanicRuntimes {
     pub prev_name: Symbol,
     pub cur_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_bad_panic_strategy)]
-pub struct BadPanicStrategy {
+#[diag(
+    "the linked panic runtime `{$runtime}` is not compiled with this crate's panic strategy `{$strategy}`"
+)]
+pub(crate) struct BadPanicStrategy {
     pub runtime: Symbol,
     pub strategy: PanicStrategy,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_required_panic_strategy)]
-pub struct RequiredPanicStrategy {
+#[diag(
+    "the crate `{$crate_name}` requires panic strategy `{$found_strategy}` which is incompatible with this crate's strategy of `{$desired_strategy}`"
+)]
+pub(crate) struct RequiredPanicStrategy {
     pub crate_name: Symbol,
     pub found_strategy: PanicStrategy,
     pub desired_strategy: PanicStrategy,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_incompatible_panic_in_drop_strategy)]
-pub struct IncompatiblePanicInDropStrategy {
+#[diag(
+    "the crate `{$crate_name}` was compiled with a panic strategy which is incompatible with `immediate-abort`"
+)]
+pub(crate) struct IncompatibleWithImmediateAbort {
+    pub crate_name: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag(
+    "the crate `core` was compiled with a panic strategy which is incompatible with `immediate-abort`"
+)]
+pub(crate) struct IncompatibleWithImmediateAbortCore;
+
+#[derive(Diagnostic)]
+#[diag(
+    "the crate `{$crate_name}` is compiled with the panic-in-drop strategy `{$found_strategy}` which is incompatible with this crate's strategy of `{$desired_strategy}`"
+)]
+pub(crate) struct IncompatiblePanicInDropStrategy {
     pub crate_name: Symbol,
     pub found_strategy: PanicStrategy,
     pub desired_strategy: PanicStrategy,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_multiple_names_in_link)]
-pub struct MultipleNamesInLink {
+#[diag("`#[link_ordinal]` is only supported if link kind is `raw-dylib`")]
+pub(crate) struct LinkOrdinalRawDylib {
     #[primary_span]
     pub span: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_multiple_kinds_in_link)]
-pub struct MultipleKindsInLink {
-    #[primary_span]
-    pub span: Span,
-}
+#[diag("library kind `framework` is only supported on Apple targets")]
+pub(crate) struct LibFrameworkApple;
 
 #[derive(Diagnostic)]
-#[diag(metadata_link_name_form)]
-pub struct LinkNameForm {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_kind_form)]
-pub struct LinkKindForm {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_modifiers_form)]
-pub struct LinkModifiersForm {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_cfg_form)]
-pub struct LinkCfgForm {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_wasm_import_form)]
-pub struct WasmImportForm {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_empty_link_name, code = E0454)]
-pub struct EmptyLinkName {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_framework_apple, code = E0455)]
-pub struct LinkFrameworkApple {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_raw_dylib_only_windows, code = E0455)]
-pub struct RawDylibOnlyWindows {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_unknown_link_kind, code = E0458)]
-pub struct UnknownLinkKind<'a> {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-    pub kind: &'a str,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_multiple_link_modifiers)]
-pub struct MultipleLinkModifiers {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_multiple_cfgs)]
-pub struct MultipleCfgs {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_cfg_single_predicate)]
-pub struct LinkCfgSinglePredicate {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_multiple_wasm_import)]
-pub struct MultipleWasmImport {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_unexpected_link_arg)]
-pub struct UnexpectedLinkArg {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_invalid_link_modifier)]
-pub struct InvalidLinkModifier {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_multiple_modifiers)]
-pub struct MultipleModifiers<'a> {
-    #[primary_span]
-    pub span: Span,
-    pub modifier: &'a str,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_bundle_needs_static)]
-pub struct BundleNeedsStatic {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_whole_archive_needs_static)]
-pub struct WholeArchiveNeedsStatic {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_as_needed_compatibility)]
-pub struct AsNeededCompatibility {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_unknown_link_modifier)]
-pub struct UnknownLinkModifier<'a> {
-    #[primary_span]
-    pub span: Span,
-    pub modifier: &'a str,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_incompatible_wasm_link)]
-pub struct IncompatibleWasmLink {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_requires_name, code = E0459)]
-pub struct LinkRequiresName {
-    #[primary_span]
-    #[label]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_raw_dylib_no_nul)]
-pub struct RawDylibNoNul {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_link_ordinal_raw_dylib)]
-pub struct LinkOrdinalRawDylib {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_lib_framework_apple)]
-pub struct LibFrameworkApple;
-
-#[derive(Diagnostic)]
-#[diag(metadata_empty_renaming_target)]
-pub struct EmptyRenamingTarget<'a> {
+#[diag("an empty renaming target was specified for library `{$lib_name}`")]
+pub(crate) struct EmptyRenamingTarget<'a> {
     pub lib_name: &'a str,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_renaming_no_link)]
-pub struct RenamingNoLink<'a> {
+#[diag(
+    "renaming of the library `{$lib_name}` was specified, however this crate contains no `#[link(...)]` attributes referencing this library"
+)]
+pub(crate) struct RenamingNoLink<'a> {
     pub lib_name: &'a str,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_multiple_renamings)]
-pub struct MultipleRenamings<'a> {
+#[diag("multiple renamings were specified for library `{$lib_name}`")]
+pub(crate) struct MultipleRenamings<'a> {
     pub lib_name: &'a str,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_link_mod_override)]
-pub struct NoLinkModOverride {
+#[diag("overriding linking modifiers from command line is not supported")]
+pub(crate) struct NoLinkModOverride {
     #[primary_span]
     pub span: Option<Span>,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_unsupported_abi_i686)]
-pub struct UnsupportedAbiI686 {
+#[diag("ABI not supported by `#[link(kind = \"raw-dylib\")]` on this architecture")]
+pub(crate) struct RawDylibUnsupportedAbi {
     #[primary_span]
     pub span: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_unsupported_abi)]
-pub struct UnsupportedAbi {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_fail_create_file_encoder)]
-pub struct FailCreateFileEncoder {
+#[diag("failed to create file encoder: {$err}")]
+pub(crate) struct FailCreateFileEncoder {
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_fail_write_file)]
-pub struct FailWriteFile<'a> {
+#[diag("failed to write to `{$path}`: {$err}")]
+pub(crate) struct FailWriteFile<'a> {
     pub path: &'a Path,
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_crate_not_panic_runtime)]
-pub struct CrateNotPanicRuntime {
+#[diag("the crate `{$crate_name}` is not a panic runtime")]
+pub(crate) struct CrateNotPanicRuntime {
     pub crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_panic_strategy)]
-pub struct NoPanicStrategy {
+#[diag(
+    "the crate `{$crate_name}` resolved as `compiler_builtins` but is not `#![compiler_builtins]`"
+)]
+pub(crate) struct CrateNotCompilerBuiltins {
+    pub crate_name: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag("the crate `{$crate_name}` does not have the panic strategy `{$strategy}`")]
+pub(crate) struct NoPanicStrategy {
     pub crate_name: Symbol,
     pub strategy: PanicStrategy,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_not_profiler_runtime)]
-pub struct NotProfilerRuntime {
+#[diag("the crate `{$crate_name}` is not a profiler runtime")]
+pub(crate) struct NotProfilerRuntime {
     pub crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_multiple_global_alloc)]
-pub struct NoMultipleGlobalAlloc {
+#[diag("cannot define multiple global allocators")]
+pub(crate) struct NoMultipleGlobalAlloc {
     #[primary_span]
-    #[label]
+    #[label("cannot define a new global allocator")]
     pub span2: Span,
-    #[label(metadata_prev_global_alloc)]
+    #[label("previous global allocator defined here")]
     pub span1: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_multiple_alloc_error_handler)]
-pub struct NoMultipleAllocErrorHandler {
+#[diag("cannot define multiple allocation error handlers")]
+pub(crate) struct NoMultipleAllocErrorHandler {
     #[primary_span]
-    #[label]
+    #[label("cannot define a new allocation error handler")]
     pub span2: Span,
-    #[label(metadata_prev_alloc_error_handler)]
+    #[label("previous allocation error handler defined here")]
     pub span1: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_conflicting_global_alloc)]
-pub struct ConflictingGlobalAlloc {
+#[diag(
+    "the `#[global_allocator]` in {$other_crate_name} conflicts with global allocator in: {$crate_name}"
+)]
+pub(crate) struct ConflictingGlobalAlloc {
     pub crate_name: Symbol,
     pub other_crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_conflicting_alloc_error_handler)]
-pub struct ConflictingAllocErrorHandler {
+#[diag(
+    "the `#[alloc_error_handler]` in {$other_crate_name} conflicts with allocation error handler in: {$crate_name}"
+)]
+pub(crate) struct ConflictingAllocErrorHandler {
     pub crate_name: Symbol,
     pub other_crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_global_alloc_required)]
-pub struct GlobalAllocRequired;
+#[diag(
+    "no global memory allocator found but one is required; link to std or add `#[global_allocator]` to a static item that implements the GlobalAlloc trait"
+)]
+pub(crate) struct GlobalAllocRequired;
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_transitive_needs_dep)]
-pub struct NoTransitiveNeedsDep<'a> {
-    pub crate_name: Symbol,
-    pub needs_crate_name: &'a str,
-    pub deps_crate_name: Symbol,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_failed_write_error)]
-pub struct FailedWriteError {
+#[diag("failed to write {$filename}: {$err}")]
+pub(crate) struct FailedWriteError {
     pub filename: PathBuf,
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_failed_copy_to_stdout)]
-pub struct FailedCopyToStdout {
+#[diag("failed to copy {$filename} to stdout: {$err}")]
+pub(crate) struct FailedCopyToStdout {
     pub filename: PathBuf,
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_binary_output_to_tty)]
-pub struct BinaryOutputToTty;
+#[diag(
+    "option `-o` or `--emit` is used to write binary output type `metadata` to stdout, but stdout is a tty"
+)]
+pub(crate) struct BinaryOutputToTty;
 
 #[derive(Diagnostic)]
-#[diag(metadata_missing_native_library)]
-pub struct MissingNativeLibrary<'a> {
+#[diag("could not find native static library `{$libname}`, perhaps an -L flag is missing?")]
+pub(crate) struct MissingNativeLibrary<'a> {
     libname: &'a str,
     #[subdiagnostic]
     suggest_name: Option<SuggestLibraryName<'a>>,
 }
 
 impl<'a> MissingNativeLibrary<'a> {
-    pub fn new(libname: &'a str, verbatim: bool) -> Self {
+    pub(crate) fn new(libname: &'a str, verbatim: bool) -> Self {
         // if it looks like the user has provided a complete filename rather just the bare lib name,
         // then provide a note that they might want to try trimming the name
         let suggested_name = if !verbatim {
-            if let Some(libname) = libname.strip_prefix("lib")
-                && let Some(libname) = libname.strip_suffix(".a")
-            {
+            if let Some(libname) = libname.strip_circumfix("lib", ".a") {
                 // this is a unix style filename so trim prefix & suffix
                 Some(libname)
             } else if let Some(libname) = libname.strip_suffix(".lib") {
@@ -446,41 +288,41 @@ impl<'a> MissingNativeLibrary<'a> {
 }
 
 #[derive(Subdiagnostic)]
-#[help(metadata_only_provide_library_name)]
-pub struct SuggestLibraryName<'a> {
+#[help("only provide the library name `{$suggested_name}`, not the full filename")]
+pub(crate) struct SuggestLibraryName<'a> {
     suggested_name: &'a str,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_failed_create_tempdir)]
-pub struct FailedCreateTempdir {
+#[diag("couldn't create a temp dir: {$err}")]
+pub(crate) struct FailedCreateTempdir {
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_failed_create_file)]
-pub struct FailedCreateFile<'a> {
+#[diag("failed to create the file {$filename}: {$err}")]
+pub(crate) struct FailedCreateFile<'a> {
     pub filename: &'a Path,
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_failed_create_encoded_metadata)]
-pub struct FailedCreateEncodedMetadata {
+#[diag("failed to create encoded metadata from file: {$err}")]
+pub(crate) struct FailedCreateEncodedMetadata {
     pub err: Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_non_ascii_name)]
-pub struct NonAsciiName {
+#[diag("cannot load a crate with a non-ascii name `{$crate_name}`")]
+pub(crate) struct NonAsciiName {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_extern_location_not_exist)]
-pub struct ExternLocationNotExist<'a> {
+#[diag("extern location for {$crate_name} does not exist: {$location}")]
+pub(crate) struct ExternLocationNotExist<'a> {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -488,8 +330,8 @@ pub struct ExternLocationNotExist<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_extern_location_not_file)]
-pub struct ExternLocationNotFile<'a> {
+#[diag("extern location for {$crate_name} is not a file: {$location}")]
+pub(crate) struct ExternLocationNotFile<'a> {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -505,14 +347,16 @@ pub(crate) struct MultipleCandidates {
 
 impl<G: EmissionGuarantee> Diagnostic<'_, G> for MultipleCandidates {
     fn into_diag(self, dcx: DiagCtxtHandle<'_>, level: Level) -> Diag<'_, G> {
-        let mut diag = Diag::new(dcx, level, fluent::metadata_multiple_candidates);
+        let mut diag = Diag::new(
+            dcx,
+            level,
+            msg!("multiple candidates for `{$flavor}` dependency `{$crate_name}` found"),
+        );
         diag.arg("crate_name", self.crate_name);
         diag.arg("flavor", self.flavor);
         diag.code(E0464);
         diag.span(self.span);
         for (i, candidate) in self.candidates.iter().enumerate() {
-            // FIXME: make this translatable
-            #[allow(rustc::untranslatable_diagnostic)]
             diag.note(format!("candidate #{}: {}", i + 1, candidate.display()));
         }
         diag
@@ -520,16 +364,27 @@ impl<G: EmissionGuarantee> Diagnostic<'_, G> for MultipleCandidates {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_symbol_conflicts_current, code = E0519)]
-pub struct SymbolConflictsCurrent {
+#[diag(
+    "only metadata stub found for `{$flavor}` dependency `{$crate_name}` please provide path to the corresponding .rmeta file with full metadata"
+)]
+pub(crate) struct FullMetadataNotFound {
+    #[primary_span]
+    pub span: Span,
+    pub flavor: CrateFlavor,
+    pub crate_name: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag("the current crate is indistinguishable from one of its dependencies: it has the same crate-name `{$crate_name}` and was compiled with the same `-C metadata` arguments, so this will result in symbol conflicts between the two", code = E0519)]
+pub(crate) struct SymbolConflictsCurrent {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_stable_crate_id_collision)]
-pub struct StableCrateIdCollision {
+#[diag("found crates (`{$crate_name0}` and `{$crate_name1}`) with colliding StableCrateId values")]
+pub(crate) struct StableCrateIdCollision {
     #[primary_span]
     pub span: Span,
     pub crate_name0: Symbol,
@@ -537,8 +392,8 @@ pub struct StableCrateIdCollision {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_dl_error)]
-pub struct DlError {
+#[diag("{$path}{$err}")]
+pub(crate) struct DlError {
     #[primary_span]
     pub span: Span,
     pub path: String,
@@ -546,10 +401,10 @@ pub struct DlError {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_newer_crate_version, code = E0460)]
-#[note]
-#[note(metadata_found_crate_versions)]
-pub struct NewerCrateVersion {
+#[diag("found possibly newer version of crate `{$crate_name}`{$add_info}", code = E0460)]
+#[note("perhaps that crate needs to be recompiled?")]
+#[note("the following crate versions were found:{$found_crates}")]
+pub(crate) struct NewerCrateVersion {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -558,9 +413,9 @@ pub struct NewerCrateVersion {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_no_crate_with_triple, code = E0461)]
-#[note(metadata_found_crate_versions)]
-pub struct NoCrateWithTriple<'a> {
+#[diag("couldn't find crate `{$crate_name}` with expected target triple {$locator_triple}{$add_info}", code = E0461)]
+#[note("the following crate versions were found:{$found_crates}")]
+pub(crate) struct NoCrateWithTriple<'a> {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -570,10 +425,10 @@ pub struct NoCrateWithTriple<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_found_staticlib, code = E0462)]
-#[note(metadata_found_crate_versions)]
-#[help]
-pub struct FoundStaticlib {
+#[diag("found staticlib `{$crate_name}` instead of rlib or dylib{$add_info}", code = E0462)]
+#[note("the following crate versions were found:{$found_crates}")]
+#[help("please recompile that crate using --crate-type lib")]
+pub(crate) struct FoundStaticlib {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -582,10 +437,12 @@ pub struct FoundStaticlib {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_incompatible_rustc, code = E0514)]
-#[note(metadata_found_crate_versions)]
-#[help]
-pub struct IncompatibleRustc {
+#[diag("found crate `{$crate_name}` compiled by an incompatible version of rustc{$add_info}", code = E0514)]
+#[note("the following crate versions were found:{$found_crates}")]
+#[help(
+    "please recompile that crate using this compiler ({$rustc_version}) (consider running `cargo clean` first)"
+)]
+pub(crate) struct IncompatibleRustc {
     #[primary_span]
     pub span: Span,
     pub crate_name: Symbol,
@@ -594,7 +451,7 @@ pub struct IncompatibleRustc {
     pub rustc_version: String,
 }
 
-pub struct InvalidMetadataFiles {
+pub(crate) struct InvalidMetadataFiles {
     pub span: Span,
     pub crate_name: Symbol,
     pub add_info: String,
@@ -604,21 +461,23 @@ pub struct InvalidMetadataFiles {
 impl<G: EmissionGuarantee> Diagnostic<'_, G> for InvalidMetadataFiles {
     #[track_caller]
     fn into_diag(self, dcx: DiagCtxtHandle<'_>, level: Level) -> Diag<'_, G> {
-        let mut diag = Diag::new(dcx, level, fluent::metadata_invalid_meta_files);
+        let mut diag = Diag::new(
+            dcx,
+            level,
+            msg!("found invalid metadata files for crate `{$crate_name}`{$add_info}"),
+        );
         diag.arg("crate_name", self.crate_name);
         diag.arg("add_info", self.add_info);
         diag.code(E0786);
         diag.span(self.span);
         for crate_rejection in self.crate_rejections {
-            // FIXME: make this translatable
-            #[allow(rustc::untranslatable_diagnostic)]
             diag.note(crate_rejection);
         }
         diag
     }
 }
 
-pub struct CannotFindCrate {
+pub(crate) struct CannotFindCrate {
     pub span: Span,
     pub crate_name: Symbol,
     pub add_info: String,
@@ -628,12 +487,14 @@ pub struct CannotFindCrate {
     pub profiler_runtime: Symbol,
     pub locator_triple: TargetTuple,
     pub is_ui_testing: bool,
+    pub is_tier_3: bool,
 }
 
 impl<G: EmissionGuarantee> Diagnostic<'_, G> for CannotFindCrate {
     #[track_caller]
     fn into_diag(self, dcx: DiagCtxtHandle<'_>, level: Level) -> Diag<'_, G> {
-        let mut diag = Diag::new(dcx, level, fluent::metadata_cannot_find_crate);
+        let mut diag =
+            Diag::new(dcx, level, msg!("can't find crate for `{$crate_name}`{$add_info}"));
         diag.arg("crate_name", self.crate_name);
         diag.arg("current_crate", self.current_crate);
         diag.arg("add_info", self.add_info);
@@ -642,20 +503,26 @@ impl<G: EmissionGuarantee> Diagnostic<'_, G> for CannotFindCrate {
         diag.span(self.span);
         if self.crate_name == sym::std || self.crate_name == sym::core {
             if self.missing_core {
-                diag.note(fluent::metadata_target_not_installed);
+                diag.note(msg!("the `{$locator_triple}` target may not be installed"));
             } else {
-                diag.note(fluent::metadata_target_no_std_support);
+                diag.note(msg!(
+                    "the `{$locator_triple}` target may not support the standard library"
+                ));
             }
+
+            let has_precompiled_std = !self.is_tier_3;
 
             if self.missing_core {
                 if env!("CFG_RELEASE_CHANNEL") == "dev" && !self.is_ui_testing {
                     // Note: Emits the nicer suggestion only for the dev channel.
-                    diag.help(fluent::metadata_consider_adding_std);
-                } else {
+                    diag.help(msg!("consider adding the standard library to the sysroot with `x build library --target {$locator_triple}`"));
+                } else if has_precompiled_std {
                     // NOTE: this suggests using rustup, even though the user may not have it installed.
                     // That's because they could choose to install it; or this may give them a hint which
                     // target they need to install from their distro.
-                    diag.help(fluent::metadata_consider_downloading_target);
+                    diag.help(msg!(
+                        "consider downloading the target with `rustup target add {$locator_triple}`"
+                    ));
                 }
             }
 
@@ -664,24 +531,26 @@ impl<G: EmissionGuarantee> Diagnostic<'_, G> for CannotFindCrate {
             // If it's not a dummy, that means someone added `extern crate std` explicitly and
             // `#![no_std]` won't help.
             if !self.missing_core && self.span.is_dummy() {
-                diag.note(fluent::metadata_std_required);
+                diag.note(msg!("`std` is required by `{$current_crate}` because it does not declare `#![no_std]`"));
             }
-            if self.is_nightly_build {
-                diag.help(fluent::metadata_consider_building_std);
+            // Recommend -Zbuild-std even on stable builds for Tier 3 targets because
+            // it's the recommended way to use the target, the user should switch to nightly.
+            if self.is_nightly_build || !has_precompiled_std {
+                diag.help(msg!("consider building the standard library from source with `cargo build -Zbuild-std`"));
             }
         } else if self.crate_name == self.profiler_runtime {
-            diag.note(fluent::metadata_compiler_missing_profiler);
+            diag.note(msg!("the compiler may have been built without the profiler runtime"));
         } else if self.crate_name.as_str().starts_with("rustc_") {
-            diag.help(fluent::metadata_install_missing_components);
+            diag.help(msg!("maybe you need to install the missing components with: `rustup component add rust-src rustc-dev llvm-tools-preview`"));
         }
-        diag.span_label(self.span, fluent::metadata_cant_find_crate);
+        diag.span_label(self.span, msg!("can't find crate"));
         diag
     }
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_crate_location_unknown_type)]
-pub struct CrateLocationUnknownType<'a> {
+#[diag("extern location for {$crate_name} is of an unknown type: {$path}")]
+pub(crate) struct CrateLocationUnknownType<'a> {
     #[primary_span]
     pub span: Span,
     pub path: &'a Path,
@@ -689,8 +558,8 @@ pub struct CrateLocationUnknownType<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_lib_filename_form)]
-pub struct LibFilenameForm<'a> {
+#[diag("file name should be lib*.rlib or {$dll_prefix}*{$dll_suffix}")]
+pub(crate) struct LibFilenameForm<'a> {
     #[primary_span]
     pub span: Span,
     pub dll_prefix: &'a str,
@@ -698,37 +567,140 @@ pub struct LibFilenameForm<'a> {
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_multiple_import_name_type)]
-pub struct MultipleImportNameType {
+#[diag(
+    "older versions of the `wasm-bindgen` crate are incompatible with current versions of Rust; please update to `wasm-bindgen` v0.2.88"
+)]
+pub(crate) struct WasmCAbi {
     #[primary_span]
     pub span: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_import_name_type_form)]
-pub struct ImportNameTypeForm {
+#[diag("mixing `{$flag_name_prefixed}` will cause an ABI mismatch in crate `{$local_crate}`")]
+#[help(
+    "the `{$flag_name_prefixed}` flag modifies the ABI so Rust crates compiled with different values of this flag cannot be used together safely"
+)]
+#[note(
+    "`{$flag_name_prefixed}={$local_value}` in this crate is incompatible with `{$flag_name_prefixed}={$extern_value}` in dependency `{$extern_crate}`"
+)]
+#[help(
+    "set `{$flag_name_prefixed}={$extern_value}` in this crate or `{$flag_name_prefixed}={$local_value}` in `{$extern_crate}`"
+)]
+#[help(
+    "if you are sure this will not cause problems, you may use `-Cunsafe-allow-abi-mismatch={$flag_name}` to silence this error"
+)]
+pub(crate) struct IncompatibleTargetModifiers {
+    #[primary_span]
+    pub span: Span,
+    pub extern_crate: Symbol,
+    pub local_crate: Symbol,
+    pub flag_name: String,
+    pub flag_name_prefixed: String,
+    pub local_value: String,
+    pub extern_value: String,
+}
+
+#[derive(Diagnostic)]
+#[diag("mixing `{$flag_name_prefixed}` will cause an ABI mismatch in crate `{$local_crate}`")]
+#[help(
+    "the `{$flag_name_prefixed}` flag modifies the ABI so Rust crates compiled with different values of this flag cannot be used together safely"
+)]
+#[note(
+    "unset `{$flag_name_prefixed}` in this crate is incompatible with `{$flag_name_prefixed}={$extern_value}` in dependency `{$extern_crate}`"
+)]
+#[help(
+    "set `{$flag_name_prefixed}={$extern_value}` in this crate or unset `{$flag_name_prefixed}` in `{$extern_crate}`"
+)]
+#[help(
+    "if you are sure this will not cause problems, you may use `-Cunsafe-allow-abi-mismatch={$flag_name}` to silence this error"
+)]
+pub(crate) struct IncompatibleTargetModifiersLMissed {
+    #[primary_span]
+    pub span: Span,
+    pub extern_crate: Symbol,
+    pub local_crate: Symbol,
+    pub flag_name: String,
+    pub flag_name_prefixed: String,
+    pub extern_value: String,
+}
+
+#[derive(Diagnostic)]
+#[diag("mixing `{$flag_name_prefixed}` will cause an ABI mismatch in crate `{$local_crate}`")]
+#[help(
+    "the `{$flag_name_prefixed}` flag modifies the ABI so Rust crates compiled with different values of this flag cannot be used together safely"
+)]
+#[note(
+    "`{$flag_name_prefixed}={$local_value}` in this crate is incompatible with unset `{$flag_name_prefixed}` in dependency `{$extern_crate}`"
+)]
+#[help(
+    "unset `{$flag_name_prefixed}` in this crate or set `{$flag_name_prefixed}={$local_value}` in `{$extern_crate}`"
+)]
+#[help(
+    "if you are sure this will not cause problems, you may use `-Cunsafe-allow-abi-mismatch={$flag_name}` to silence this error"
+)]
+pub(crate) struct IncompatibleTargetModifiersRMissed {
+    #[primary_span]
+    pub span: Span,
+    pub extern_crate: Symbol,
+    pub local_crate: Symbol,
+    pub flag_name: String,
+    pub flag_name_prefixed: String,
+    pub local_value: String,
+}
+
+#[derive(Diagnostic)]
+#[diag(
+    "unknown target modifier `{$flag_name}`, requested by `-Cunsafe-allow-abi-mismatch={$flag_name}`"
+)]
+pub(crate) struct UnknownTargetModifierUnsafeAllowed {
+    #[primary_span]
+    pub span: Span,
+    pub flag_name: String,
+}
+
+#[derive(Diagnostic)]
+#[diag(
+    "found async drop types in dependency `{$extern_crate}`, but async_drop feature is disabled for `{$local_crate}`"
+)]
+#[help(
+    "if async drop type will be dropped in a crate without `feature(async_drop)`, sync Drop will be used"
+)]
+pub(crate) struct AsyncDropTypesInDependency {
+    #[primary_span]
+    pub span: Span,
+    pub extern_crate: Symbol,
+    pub local_crate: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag("link name must be well-formed if link kind is `raw-dylib`")]
+pub(crate) struct RawDylibMalformed {
     #[primary_span]
     pub span: Span,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_import_name_type_x86)]
-pub struct ImportNameTypeX86 {
-    #[primary_span]
-    pub span: Span,
+#[diag("extern crate `{$extern_crate}` is unused in crate `{$local_crate}`")]
+#[help("remove the dependency or add `use {$extern_crate} as _;` to the crate root")]
+pub(crate) struct UnusedCrateDependency {
+    pub extern_crate: Symbol,
+    pub local_crate: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(metadata_unknown_import_name_type)]
-pub struct UnknownImportNameType<'a> {
+#[diag(
+    "your program uses the crate `{$extern_crate}`, that is not compiled with `{$mitigation_name}{$mitigation_level}` enabled"
+)]
+#[note(
+    "recompile `{$extern_crate}` with `{$mitigation_name}{$mitigation_level}` enabled, or use `-Z allow-partial-mitigations={$mitigation_name}` to allow creating an artifact that has the mitigation partially enabled "
+)]
+#[help(
+    "it is possible to disable `-Z allow-partial-mitigations={$mitigation_name}` via `-Z deny-partial-mitigations={$mitigation_name}`"
+)]
+pub(crate) struct MitigationLessStrictInDependency {
     #[primary_span]
     pub span: Span,
-    pub import_name_type: &'a str,
-}
-
-#[derive(Diagnostic)]
-#[diag(metadata_import_name_type_raw)]
-pub struct ImportNameTypeRaw {
-    #[primary_span]
-    pub span: Span,
+    pub mitigation_name: String,
+    pub mitigation_level: String,
+    pub extern_crate: Symbol,
 }

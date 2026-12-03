@@ -1,5 +1,3 @@
-use std::task::ready;
-
 use tracing::debug;
 
 use crate::sources::IndexSummary;
@@ -32,6 +30,7 @@ impl<'gctx> DependencyConfusionThreatOverlaySource<'gctx> {
     }
 }
 
+#[async_trait::async_trait(?Send)]
 impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
     fn source_id(&self) -> crate::core::SourceId {
         self.remote.source_id()
@@ -45,12 +44,12 @@ impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
         self.local.requires_precise() || self.remote.requires_precise()
     }
 
-    fn query(
-        &mut self,
+    async fn query(
+        &self,
         dep: &crate::core::Dependency,
         kind: super::source::QueryKind,
-        f: &mut dyn FnMut(super::IndexSummary),
-    ) -> std::task::Poll<crate::CargoResult<()>> {
+        f: &mut dyn FnMut(IndexSummary),
+    ) -> crate::CargoResult<()> {
         let local_source = self.local.source_id();
         let remote_source = self.remote.source_id();
 
@@ -61,7 +60,9 @@ impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
             local_packages.insert(index.as_summary().clone());
             f(index)
         };
-        ready!(self.local.query(&local_dep, kind, &mut local_callback))?;
+        self.local
+            .query(&local_dep, kind, &mut local_callback)
+            .await?;
 
         let mut remote_callback = |index: IndexSummary| {
             if local_packages.contains(index.as_summary()) {
@@ -70,12 +71,12 @@ impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
                 f(index)
             }
         };
-        ready!(self.remote.query(dep, kind, &mut remote_callback))?;
+        self.remote.query(dep, kind, &mut remote_callback).await?;
 
-        std::task::Poll::Ready(Ok(()))
+        Ok(())
     }
 
-    fn invalidate_cache(&mut self) {
+    fn invalidate_cache(&self) {
         self.local.invalidate_cache();
         self.remote.invalidate_cache();
     }
@@ -85,32 +86,37 @@ impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
         self.remote.set_quiet(quiet);
     }
 
-    fn download(
-        &mut self,
+    async fn download(
+        &self,
         package: crate::core::PackageId,
     ) -> crate::CargoResult<super::source::MaybePackage> {
         let local_source = self.local.source_id();
         let remote_source = self.remote.source_id();
 
-        self.local
+        if let Ok(pkg) = self
+            .local
             .download(package.map_source(remote_source, local_source))
+            .await
             .map(|maybe_pkg| match maybe_pkg {
                 MaybePackage::Ready(pkg) => {
                     MaybePackage::Ready(pkg.map_source(local_source, remote_source))
                 }
                 x => x,
             })
-            .or_else(|_| self.remote.download(package))
+        {
+            return Ok(pkg);
+        }
+        self.remote.download(package).await
     }
 
-    fn finish_download(
-        &mut self,
+    async fn finish_download(
+        &self,
         pkg_id: crate::core::PackageId,
         contents: Vec<u8>,
     ) -> crate::CargoResult<crate::core::Package> {
         // The local registry should never return MaybePackage::Download from `download`, so any
         // downloads that need to be finished come from the remote registry.
-        self.remote.finish_download(pkg_id, contents)
+        self.remote.finish_download(pkg_id, contents).await
     }
 
     fn fingerprint(&self, pkg: &crate::core::Package) -> crate::CargoResult<String> {
@@ -121,20 +127,12 @@ impl<'gctx> Source for DependencyConfusionThreatOverlaySource<'gctx> {
         self.remote.describe()
     }
 
-    fn add_to_yanked_whitelist(&mut self, pkgs: &[crate::core::PackageId]) {
+    fn add_to_yanked_whitelist(&self, pkgs: &[crate::core::PackageId]) {
         self.local.add_to_yanked_whitelist(pkgs);
         self.remote.add_to_yanked_whitelist(pkgs);
     }
 
-    fn is_yanked(
-        &mut self,
-        pkg: crate::core::PackageId,
-    ) -> std::task::Poll<crate::CargoResult<bool>> {
-        self.remote.is_yanked(pkg)
-    }
-
-    fn block_until_ready(&mut self) -> crate::CargoResult<()> {
-        self.local.block_until_ready()?;
-        self.remote.block_until_ready()
+    async fn is_yanked(&self, pkg: crate::core::PackageId) -> crate::CargoResult<bool> {
+        self.remote.is_yanked(pkg).await
     }
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::Context as _;
-use cargo_util::{paths, ProcessBuilder, ProcessError};
+use cargo_util::{ProcessBuilder, ProcessError, paths};
 use filetime::FileTime;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
@@ -63,6 +63,7 @@ impl Rustc {
             .wrapped(workspace_wrapper.as_ref())
             .wrapped(wrapper.as_deref());
         apply_env_config(gctx, &mut cmd)?;
+        cmd.env(crate::CARGO_ENV, gctx.cargo_exe()?);
         cmd.arg("-vV");
         let verbose_version = cache.cached_output(&cmd, 0)?.0;
 
@@ -79,7 +80,7 @@ impl Rustc {
                 })
         };
 
-        let host = InternedString::new(extract("host: ")?);
+        let host = extract("host: ")?.into();
         let version = semver::Version::parse(extract("release: ")?).with_context(|| {
             format!(
                 "rustc version does not appear to be a valid semver version, from:\n{}",
@@ -258,9 +259,7 @@ impl Cache {
         extra_fingerprint: u64,
     ) -> CargoResult<(String, String)> {
         let key = process_fingerprint(cmd, extra_fingerprint);
-        if self.data.outputs.contains_key(&key) {
-            debug!("rustc info cache hit");
-        } else {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.data.outputs.entry(key) {
             debug!("rustc info cache miss");
             debug!("running {}", cmd);
             let output = cmd.output()?;
@@ -270,21 +269,20 @@ impl Cache {
             let stderr = String::from_utf8(output.stderr)
                 .map_err(|e| anyhow::anyhow!("{}: {:?}", e, e.as_bytes()))
                 .with_context(|| format!("`{}` didn't return utf8 output", cmd))?;
-            self.data.outputs.insert(
-                key,
-                Output {
-                    success: output.status.success(),
-                    status: if output.status.success() {
-                        String::new()
-                    } else {
-                        cargo_util::exit_status_to_string(output.status)
-                    },
-                    code: output.status.code(),
-                    stdout,
-                    stderr,
+            e.insert(Output {
+                success: output.status.success(),
+                status: if output.status.success() {
+                    String::new()
+                } else {
+                    cargo_util::exit_status_to_string(output.status)
                 },
-            );
+                code: output.status.code(),
+                stdout,
+                stderr,
+            });
             self.dirty = true;
+        } else {
+            debug!("rustc info cache hit");
         }
         let output = &self.data.outputs[&key];
         if output.success {

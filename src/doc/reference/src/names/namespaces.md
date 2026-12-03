@@ -1,15 +1,12 @@
+r[names.namespaces]
 # Namespaces
 
-A *namespace* is a logical grouping of declared [names]. Names are segregated
-into separate namespaces based on the kind of entity the name refers to.
-Namespaces allow the occurrence of a name in one namespace to not conflict
-with the same name in another namespace.
+r[names.namespaces.intro]
+A *namespace* is a logical grouping of declared [names]. Names are segregated into separate namespaces based on the kind of entity the name refers to. Namespaces allow the occurrence of a name in one namespace to not conflict with the same name in another namespace.
 
-There are several different namespaces that each contain different kinds of
-entities. The usage of a name will look for the declaration of that name in
-different namespaces, based on the context, as described in the [name
-resolution] chapter.
+There are several different namespaces that each contain different kinds of entities. The use of a name will look for the declaration of that name in different namespaces, based on the context, as described in the [name resolution] chapter.
 
+r[names.namespaces.kinds]
 The following is a list of namespaces, with their corresponding entities:
 
 * Type Namespace
@@ -20,7 +17,7 @@ The following is a list of namespaces, with their corresponding entities:
     * [Trait item declarations]
     * [Type aliases]
     * [Associated type declarations]
-    * Built-in types: [boolean], [numeric], and [textual]
+    * Built-in types: [boolean], [numeric], [`char`], and [`str`]
     * [Generic type parameters]
     * [`Self` type]
     * [Tool attribute modules]
@@ -34,8 +31,7 @@ The following is a list of namespaces, with their corresponding entities:
     * [Generic const parameters]
     * [Associated const declarations]
     * [Associated function declarations]
-    * Local bindings --- [`let`], [`if let`], [`while let`], [`for`], [`match`]
-      arms, [function parameters], [closure parameters]
+    * Local bindings --- [`let`], [`if let`], [`while let`], [`for`], [`match`] arms, [function parameters], [closure parameters]
     * Captured [closure] variables
 * Macro Namespace
     * [`macro_rules` declarations]
@@ -81,61 +77,69 @@ fn example<'Foo>(f: Foo) {
 }
 ```
 
+r[names.namespaces.without]
 ## Named entities without a namespace
 
-The following entities have explicit names, but the names are not a part of
-any specific namespace.
+The following entities have explicit names, but the names are not a part of any specific namespace.
 
 ### Fields
 
-Even though struct, enum, and union fields are named, the named fields do not
-live in an explicit namespace. They can only be accessed via a [field
-expression], which only inspects the field names of the specific type being
-accessed.
+r[names.namespaces.without.fields]
+Even though struct, enum, and union fields are named, the named fields do not live in an explicit namespace. They can only be accessed via a [field expression], which only inspects the field names of the specific type being accessed.
 
 ### Use declarations
 
-A [use declaration] has named aliases that it imports into scope, but the
-`use` item itself does not belong to a specific namespace. Instead, it can
-introduce aliases into multiple namespaces, depending on the item kind being
-imported.
+r[names.namespaces.without.use]
+A [use declaration] has named aliases that it imports into scope, but the `use` item itself does not belong to a specific namespace. Instead, it can introduce aliases into multiple namespaces, depending on the item kind being imported.
 
+r[names.namespaces.sub-namespaces]
 ## Sub-namespaces
 
-The macro namespace is split into two sub-namespaces: one for [bang-style macros] and one for [attributes].
-When an attribute is resolved, any bang-style macros in scope will be ignored.
-And conversely resolving a bang-style macro will ignore attribute macros in scope.
-This prevents one style from shadowing another.
+r[names.namespaces.sub-namespaces.intro]
+The macro namespace is split into two sub-namespaces: one for [bang-style macros] and one for [attributes]. When an attribute is resolved, any bang-style macros in scope will be ignored. And conversely resolving a bang-style macro will ignore attribute macros in scope. This prevents one style from shadowing another.
 
 For example, the [`cfg` attribute] and the [`cfg` macro] are two different entities with the same name in the macro namespace, but they can still be used in their respective context.
 
-It is still an error for a [`use` import] to shadow another macro, regardless of their sub-namespaces.
+<!-- ignore: requires external crates -->
+> [!NOTE]
+> `use` imports still cannot create duplicate bindings of the same name in a module or block, regardless of sub-namespace.
+>
+> ```rust,ignore
+> #[macro_export]
+> macro_rules! mymac {
+>     () => {};
+> }
+>
+> use myattr::mymac; // error[E0252]: the name `mymac` is defined multiple times.
+> ```
 
 [`cfg` attribute]: ../conditional-compilation.md#the-cfg-attribute
 [`cfg` macro]: ../conditional-compilation.md#the-cfg-macro
+[`char`]: ../types/char.md
 [`for`]: ../expressions/loop-expr.md#iterator-loops
-[`if let`]: ../expressions/if-expr.md#if-let-expressions
+[`if let`]: ../expressions/if-expr.md#if-let-patterns
 [`let`]: ../statements.md#let-statements
 [`macro_rules` declarations]: ../macros-by-example.md
 [`match`]: ../expressions/match-expr.md
 [`Self` constructors]: ../paths.md#self-1
 [`Self` type]: ../paths.md#self-1
+[`str`]: ../types/str.md
 [`use` import]: ../items/use-declarations.md
-[`while let`]: ../expressions/loop-expr.md#predicate-pattern-loops
+[`while let`]: ../expressions/loop-expr.md#while-let-patterns
 [Associated const declarations]: ../items/associated-items.md#associated-constants
 [Associated function declarations]: ../items/associated-items.md#associated-functions-and-methods
 [Associated type declarations]: ../items/associated-items.md#associated-types
-[Attribute macros]: ../procedural-macros.md#attribute-macros
+[Attribute macros]: ../procedural-macros.md#the-proc_macro_attribute-attribute
 [attributes]: ../attributes.md
 [bang-style macros]: ../macros.md
-[Block labels]: ../expressions/loop-expr.md#labelled-block-expressions
+[Block labels]: expr.loop.block-labels
 [boolean]: ../types/boolean.md
 [Built-in attributes]: ../attributes.md#built-in-attributes-index
 [closure parameters]: ../expressions/closure-expr.md
 [closure]: ../expressions/closure-expr.md
 [Constant item declarations]: ../items/constant-items.md
 [Derive macro helpers]: ../procedural-macros.md#derive-macro-helper-attributes
-[Derive macros]: ../procedural-macros.md#derive-macros
+[Derive macros]: macro.proc.derive
 [entity]: ../glossary.md#entity
 [Enum variant constructors]: ../items/enumerations.md
 [enum]: ../items/enumerations.md
@@ -144,7 +148,7 @@ It is still an error for a [`use` import] to shadow another macro, regardless of
 [field expression]: ../expressions/field-expr.md
 [Function declarations]: ../items/functions.md
 [function parameters]: ../items/functions.md#function-parameters
-[Function-like procedural macros]: ../procedural-macros.md#function-like-procedural-macros
+[Function-like procedural macros]: ../procedural-macros.md#the-proc_macro-attribute
 [Generic const parameters]: ../items/generics.md#const-generics
 [Generic lifetime parameters]: ../items/generics.md
 [Generic type parameters]: ../items/generics.md
@@ -156,7 +160,6 @@ It is still an error for a [`use` import] to shadow another macro, regardless of
 [Static item declarations]: ../items/static-items.md
 [Struct constructors]: ../items/structs.md
 [Struct]: ../items/structs.md
-[textual]: ../types/textual.md
 [Tool attribute modules]: ../attributes.md#tool-attributes
 [Tool attributes]: ../attributes.md#tool-attributes
 [Trait item declarations]: ../items/traits.md

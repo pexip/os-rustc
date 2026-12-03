@@ -116,14 +116,13 @@ mod job_state;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, Scope};
 use std::time::Duration;
+use std::{env, io};
 
-use anyhow::{format_err, Context as _};
-use cargo_util::ProcessBuilder;
+use anyhow::{Context as _, format_err};
 use jobserver::{Acquired, HelperThread};
 use semver::Version;
 use tracing::{debug, trace};
@@ -131,23 +130,30 @@ use tracing::{debug, trace};
 pub use self::job::Freshness::{self, Dirty, Fresh};
 pub use self::job::{Job, Work};
 pub use self::job_state::JobState;
-use super::build_runner::OutputFile;
+use super::BuildContext;
+use super::BuildRunner;
+use super::CompileMode;
+use super::Unit;
+use super::UnitIndex;
 use super::custom_build::Severity;
+use super::timings::SectionTiming;
 use super::timings::Timings;
-use super::{BuildContext, BuildPlan, BuildRunner, CompileMode, Unit};
+use super::unused_deps::UnusedDepState;
 use crate::core::compiler::descriptive_pkg_name;
 use crate::core::compiler::future_incompat::{
     self, FutureBreakageItem, FutureIncompatReportPackage,
 };
 use crate::core::resolver::ResolveBehavior;
-use crate::core::{PackageId, Shell, TargetKind};
+use crate::core::{PackageId, TargetKind};
+use crate::util::CargoResult;
 use crate::util::context::WarningHandling;
 use crate::util::diagnostic_server::{self, DiagnosticPrinter};
 use crate::util::errors::AlreadyPrintedError;
+use crate::util::interning::InternedString;
 use crate::util::machine_message::{self, Message as _};
-use crate::util::CargoResult;
 use crate::util::{self, internal};
 use crate::util::{DependencyQueue, GlobalContext, Progress, ProgressStyle, Queue};
+use cargo_util_terminal::Shell;
 
 /// This structure is backed by the `DependencyQueue` type and manages the
 /// queueing of compilation steps for each package. Packages enqueue units of
@@ -183,6 +189,10 @@ struct DrainState<'gctx> {
     progress: Progress<'gctx>,
     next_id: u32,
     timings: Timings<'gctx>,
+    unused_dep_state: UnusedDepState,
+
+    /// Map from unit index to unit, for looking up dependency information.
+    index_to_unit: HashMap<UnitIndex, Unit>,
 
     /// Tokens that are currently owned by this Cargo, and may be "associated"
     /// with a rustc process. They may also be unused, though if so will be
@@ -205,15 +215,17 @@ struct DrainState<'gctx> {
 }
 
 /// Count of warnings, used to print a summary after the job succeeds
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct WarningCount {
     /// total number of warnings
     pub total: usize,
+    /// number of lint warnings
+    pub lints: usize,
     /// number of warnings that were suppressed because they
     /// were duplicates of a previous warning
     pub duplicates: usize,
     /// number of fixable warnings set to `NotAllowed`
-    /// if any errors have been seen ofr the current
+    /// if any errors have been seen for the current
     /// target
     pub fixable: FixableWarnings,
 }
@@ -240,7 +252,7 @@ impl WarningCount {
 
 /// Used to keep track of how many fixable warnings there are
 /// and if fixable warnings are allowed
-#[derive(Default)]
+#[derive(Default, Copy, Clone)]
 pub enum FixableWarnings {
     NotAllowed,
     #[default]
@@ -344,7 +356,6 @@ enum Artifact {
 
 enum Message {
     Run(JobId, String),
-    BuildPlanMsg(String, ProcessBuilder, Arc<Vec<OutputFile>>),
     Stdout(String),
     Stderr(String),
 
@@ -353,12 +364,14 @@ enum Message {
         id: JobId,
         level: String,
         diag: String,
+        lint: bool,
         fixable: bool,
     },
     // This handles duplicate output that is suppressed, for showing
     // only a count of duplicate messages instead
     WarningCount {
         id: JobId,
+        lint: bool,
         emitted: bool,
         fixable: bool,
     },
@@ -374,6 +387,8 @@ enum Message {
     Token(io::Result<Acquired>),
     Finish(JobId, Artifact, CargoResult<()>),
     FutureIncompatReport(JobId, Vec<FutureBreakageItem>),
+    SectionTiming(JobId, SectionTiming),
+    UnusedExterns(JobId, std::collections::BTreeSet<InternedString>),
 }
 
 impl<'gctx> JobQueue<'gctx> {
@@ -381,7 +396,7 @@ impl<'gctx> JobQueue<'gctx> {
         JobQueue {
             queue: DependencyQueue::new(),
             counts: HashMap::new(),
-            timings: Timings::new(bcx, &bcx.roots),
+            timings: Timings::new(bcx),
         }
     }
 
@@ -470,11 +485,7 @@ impl<'gctx> JobQueue<'gctx> {
     /// necessary dependencies, in order. Freshness is propagated as far as
     /// possible along each dependency chain.
     #[tracing::instrument(skip_all)]
-    pub fn execute(
-        mut self,
-        build_runner: &mut BuildRunner<'_, '_>,
-        plan: &mut BuildPlan,
-    ) -> CargoResult<()> {
+    pub fn execute(mut self, build_runner: &mut BuildRunner<'_, '_>) -> CargoResult<()> {
         self.queue.queue_finished();
 
         let progress =
@@ -497,6 +508,13 @@ impl<'gctx> JobQueue<'gctx> {
             progress,
             next_id: 0,
             timings: self.timings,
+            unused_dep_state: UnusedDepState::new(build_runner),
+            index_to_unit: build_runner
+                .bcx
+                .unit_to_index
+                .iter()
+                .map(|(unit, &index)| (index, unit.clone()))
+                .collect(),
             tokens: Vec::new(),
             pending_queue: Vec::new(),
             print: DiagnosticPrinter::new(
@@ -532,10 +550,8 @@ impl<'gctx> JobQueue<'gctx> {
             .map(move |srv| srv.start(move |msg| messages.push(Message::FixDiagnostic(msg))));
 
         thread::scope(move |scope| {
-            match state.drain_the_queue(build_runner, plan, scope, &helper) {
-                Some(err) => Err(err),
-                None => Ok(()),
-            }
+            let (result,) = state.drain_the_queue(build_runner, scope, &helper);
+            result
         })
     }
 }
@@ -575,18 +591,16 @@ impl<'gctx> DrainState<'gctx> {
         while self.has_extra_tokens() && !self.pending_queue.is_empty() {
             let (unit, job, _) = self.pending_queue.pop().unwrap();
             *self.counts.get_mut(&unit.pkg.package_id()).unwrap() -= 1;
-            if !build_runner.bcx.build_config.build_plan {
-                // Print out some nice progress information.
-                // NOTE: An error here will drop the job without starting it.
-                // That should be OK, since we want to exit as soon as
-                // possible during an error.
-                self.note_working_on(
-                    build_runner.bcx.gctx,
-                    build_runner.bcx.ws.root(),
-                    &unit,
-                    job.freshness(),
-                )?;
-            }
+            // Print out some nice progress information.
+            // NOTE: An error here will drop the job without starting it.
+            // That should be OK, since we want to exit as soon as
+            // possible during an error.
+            self.note_working_on(
+                build_runner.bcx.gctx,
+                build_runner.bcx.ws.root(),
+                &unit,
+                job.freshness(),
+            )?;
             self.run(&unit, job, build_runner, scope);
         }
 
@@ -600,7 +614,6 @@ impl<'gctx> DrainState<'gctx> {
     fn handle_event(
         &mut self,
         build_runner: &mut BuildRunner<'_, '_>,
-        plan: &mut BuildPlan,
         event: Message,
     ) -> Result<(), ErrorToHandle> {
         let warning_handling = build_runner.bcx.gctx.warning_handling()?;
@@ -611,10 +624,8 @@ impl<'gctx> DrainState<'gctx> {
                     .gctx
                     .shell()
                     .verbose(|c| c.status("Running", &cmd))?;
-                self.timings.unit_start(id, self.active[&id].clone());
-            }
-            Message::BuildPlanMsg(module_name, cmd, filenames) => {
-                plan.update(&module_name, &cmd, &filenames)?;
+                self.timings
+                    .unit_start(build_runner, id, self.active[&id].clone());
             }
             Message::Stdout(out) => {
                 writeln!(build_runner.bcx.gctx.shell().out(), "{}", out)?;
@@ -628,47 +639,72 @@ impl<'gctx> DrainState<'gctx> {
                 id,
                 level,
                 diag,
+                lint,
                 fixable,
             } => {
                 let emitted = self.diag_dedupe.emit_diag(&diag)?;
                 if level == "warning" {
-                    self.bump_warning_count(id, emitted, fixable);
+                    self.bump_warning_count(id, lint, emitted, fixable);
                 }
                 if level == "error" {
-                    let cnts = self.warning_count.entry(id).or_default();
+                    let count = self.warning_count.entry(id).or_default();
                     // If there is an error, the `cargo fix` message should not show
-                    cnts.disallow_fixable();
+                    count.disallow_fixable();
                 }
             }
             Message::Warning { id, warning } => {
-                if warning_handling != WarningHandling::Allow {
-                    build_runner.bcx.gctx.shell().warn(warning)?;
-                }
-                self.bump_warning_count(id, true, false);
+                build_runner.bcx.gctx.shell().warn(warning)?;
+                let lint = false;
+                let emitted = true;
+                let fixable = false;
+                self.bump_warning_count(id, lint, emitted, fixable);
             }
             Message::WarningCount {
                 id,
+                lint,
                 emitted,
                 fixable,
             } => {
-                self.bump_warning_count(id, emitted, fixable);
+                self.bump_warning_count(id, lint, emitted, fixable);
             }
             Message::FixDiagnostic(msg) => {
                 self.print.print(&msg)?;
             }
-            Message::Finish(id, artifact, result) => {
+            Message::Finish(id, artifact, mut result) => {
                 let unit = match artifact {
                     // If `id` has completely finished we remove it
                     // from the `active` map ...
                     Artifact::All => {
                         trace!("end: {:?}", id);
                         self.finished += 1;
-                        self.report_warning_count(
-                            build_runner,
-                            id,
-                            &build_runner.bcx.rustc().workspace_wrapper,
-                        );
-                        self.active.remove(&id).unwrap()
+                        let unit = self.active.remove(&id).unwrap();
+                        // An error could add an entry for a `Unit`
+                        // with 0 warnings but having fixable
+                        // warnings be disallowed
+                        let count = self
+                            .warning_count
+                            .get(&id)
+                            .filter(|count| 0 < count.total)
+                            .cloned();
+                        if let Some(count) = count {
+                            let denied_warnings =
+                                warning_handling == WarningHandling::Deny && 0 < count.lints;
+                            self.report_warning_count(
+                                build_runner,
+                                &unit,
+                                &count,
+                                &build_runner.bcx.rustc().workspace_wrapper,
+                                denied_warnings,
+                            );
+                            let stop_on_warnings =
+                                denied_warnings && !build_runner.bcx.build_config.keep_going;
+                            if stop_on_warnings {
+                                result = Err(anyhow::format_err!(
+                                    "warnings are denied by `build.warnings` configuration"
+                                ))
+                            }
+                        }
+                        unit
                     }
                     // ... otherwise if it hasn't finished we leave it
                     // in there as we'll get another `Finish` later on.
@@ -700,13 +736,27 @@ impl<'gctx> DrainState<'gctx> {
                 }
             }
             Message::FutureIncompatReport(id, items) => {
-                let package_id = self.active[&id].pkg.package_id();
+                let unit = &self.active[&id];
+                let package_id = unit.pkg.package_id();
+                let is_local = unit.is_local();
                 self.per_package_future_incompat_reports
-                    .push(FutureIncompatReportPackage { package_id, items });
+                    .push(FutureIncompatReportPackage {
+                        package_id,
+                        is_local,
+                        items,
+                    });
+            }
+            Message::UnusedExterns(id, unused_externs) => {
+                let unit = &self.active[&id];
+                self.unused_dep_state
+                    .record_unused_externs_for_unit(unit, unused_externs);
             }
             Message::Token(acquired_token) => {
                 let token = acquired_token.context("failed to acquire jobserver token")?;
                 self.tokens.push(token);
+            }
+            Message::SectionTiming(id, section) => {
+                self.timings.unit_section_timing(build_runner, id, &section);
             }
         }
 
@@ -741,15 +791,15 @@ impl<'gctx> DrainState<'gctx> {
     /// This is the "main" loop, where Cargo does all work to run the
     /// compiler.
     ///
-    /// This returns an Option to prevent the use of `?` on `Result` types
-    /// because it is important for the loop to carefully handle errors.
+    /// This returns a tuple of `Result` to prevent the use of `?` on
+    /// `Result` types because it is important for the loop to
+    /// carefully handle errors.
     fn drain_the_queue<'s>(
         mut self,
         build_runner: &mut BuildRunner<'_, '_>,
-        plan: &mut BuildPlan,
         scope: &'s Scope<'s, '_>,
         jobserver_helper: &HelperThread,
-    ) -> Option<anyhow::Error> {
+    ) -> (Result<(), anyhow::Error>,) {
         trace!("queue: {:#?}", self.queue);
 
         // Iteratively execute the entire dependency graph. Each turn of the
@@ -786,12 +836,24 @@ impl<'gctx> DrainState<'gctx> {
             // don't actually use, and if this happens just relinquish it back
             // to the jobserver itself.
             for event in self.wait_for_events() {
-                if let Err(event_err) = self.handle_event(build_runner, plan, event) {
+                if let Err(event_err) = self.handle_event(build_runner, event) {
                     self.handle_error(&mut build_runner.bcx.gctx.shell(), &mut errors, event_err);
                 }
             }
         }
         self.progress.clear();
+
+        if build_runner.bcx.gctx.cli_unstable().cargo_lints {
+            let mut warn_count = 0;
+            let mut error_count = 0;
+            drop(self.unused_dep_state.emit_unused_warnings(
+                &mut warn_count,
+                &mut error_count,
+                build_runner,
+            ));
+            errors.count += error_count;
+            build_runner.compilation.lint_warning_count += warn_count;
+        }
 
         let profile_name = build_runner.bcx.build_config.requested_profile;
         // NOTE: this may be a bit inaccurate, since this may not display the
@@ -812,7 +874,11 @@ impl<'gctx> DrainState<'gctx> {
         }
 
         let time_elapsed = util::elapsed(build_runner.bcx.gctx.creation_time().elapsed());
-        if let Err(e) = self.timings.finished(build_runner, &errors.to_error()) {
+        if let Err(e) = self
+            .timings
+            .finished(build_runner, &errors.to_error())
+            .context("failed to render timing report")
+        {
             self.handle_error(&mut build_runner.bcx.gctx.shell(), &mut errors, e);
         }
         if build_runner.bcx.build_config.emit_json() {
@@ -829,7 +895,7 @@ impl<'gctx> DrainState<'gctx> {
         if let Some(error) = errors.to_error() {
             // Any errors up to this point have already been printed via the
             // `display_error` inside `handle_error`.
-            Some(anyhow::Error::new(AlreadyPrintedError::new(error)))
+            (Err(anyhow::Error::new(AlreadyPrintedError::new(error))),)
         } else if self.queue.is_empty() && self.pending_queue.is_empty() {
             let profile_link = build_runner.bcx.gctx.shell().err_hyperlink(
                 "https://doc.rust-lang.org/cargo/reference/profiles.html#default-profiles",
@@ -837,24 +903,22 @@ impl<'gctx> DrainState<'gctx> {
             let message = format!(
                 "{profile_link}`{profile_name}` profile [{opt_type}]{profile_link:#} target(s) in {time_elapsed}",
             );
-            if !build_runner.bcx.build_config.build_plan {
-                // It doesn't really matter if this fails.
-                let _ = build_runner.bcx.gctx.shell().status("Finished", message);
-                future_incompat::save_and_display_report(
-                    build_runner.bcx,
-                    &self.per_package_future_incompat_reports,
-                );
-            }
+            // It doesn't really matter if this fails.
+            let _ = build_runner.bcx.gctx.shell().status("Finished", message);
+            future_incompat::save_and_display_report(
+                build_runner.bcx,
+                &self.per_package_future_incompat_reports,
+            );
 
-            None
+            (Ok(()),)
         } else {
             debug!("queue: {:#?}", self.queue);
-            Some(internal("finished with jobs still left in the queue"))
+            (Err(internal("finished with jobs still left in the queue")),)
         }
     }
 
     fn handle_error(
-        &self,
+        &mut self,
         shell: &mut Shell,
         err_state: &mut ErrorsDuringDrain,
         new_err: impl Into<ErrorToHandle>,
@@ -863,6 +927,7 @@ impl<'gctx> DrainState<'gctx> {
         if new_err.print_always || err_state.count == 0 {
             crate::display_error(&new_err.error, shell);
             if err_state.count == 0 && !self.active.is_empty() {
+                self.progress.indicate_error();
                 let _ = shell.warn("build failed, waiting for other jobs to finish...");
             }
             err_state.count += 1;
@@ -878,11 +943,6 @@ impl<'gctx> DrainState<'gctx> {
         // Record some timing information if `--timings` is enabled, and
         // this'll end up being a noop if we're not recording this
         // information.
-        self.timings.mark_concurrency(
-            self.active.len(),
-            self.pending_queue.len(),
-            self.queue.len(),
-        );
         self.timings.record_cpu();
 
         let active_names = self
@@ -947,21 +1007,28 @@ impl<'gctx> DrainState<'gctx> {
         let messages = self.messages.clone();
         let is_fresh = job.freshness().is_fresh();
         let rmeta_required = build_runner.rmeta_required(unit);
+        let lock_manager = build_runner.lock_manager.clone();
+        let warning_handling = build_runner.bcx.gctx.warning_handling().unwrap_or_default();
 
         let doit = move |diag_dedupe| {
-            let state = JobState::new(id, messages, diag_dedupe, rmeta_required);
+            let state = JobState::new(
+                id,
+                messages,
+                diag_dedupe,
+                rmeta_required,
+                lock_manager,
+                warning_handling,
+            );
             state.run_to_finish(job);
         };
 
         match is_fresh {
             true => {
-                self.timings.add_fresh();
                 // Running a fresh job on the same thread is often much faster than spawning a new
                 // thread to run the job.
                 doit(Some(&self.diag_dedupe));
             }
             false => {
-                self.timings.add_dirty();
                 scope.spawn(move || doit(None));
             }
         }
@@ -974,28 +1041,30 @@ impl<'gctx> DrainState<'gctx> {
         show_warnings: bool,
     ) -> CargoResult<()> {
         let outputs = build_runner.build_script_outputs.lock().unwrap();
-        let Some(metadata) = build_runner.find_build_script_metadata(unit) else {
+        let Some(metadata_vec) = build_runner.find_build_script_metadatas(unit) else {
             return Ok(());
         };
         let bcx = &mut build_runner.bcx;
-        if let Some(output) = outputs.get(metadata) {
-            if !output.log_messages.is_empty()
-                && (show_warnings
-                    || output
-                        .log_messages
-                        .iter()
-                        .any(|(severity, _)| *severity == Severity::Error))
-            {
-                let msg_with_package =
-                    |msg: &str| format!("{}@{}: {}", unit.pkg.name(), unit.pkg.version(), msg);
+        for metadata in metadata_vec {
+            if let Some(output) = outputs.get(metadata) {
+                if !output.log_messages.is_empty()
+                    && (show_warnings
+                        || output
+                            .log_messages
+                            .iter()
+                            .any(|(severity, _)| *severity == Severity::Error))
+                {
+                    let msg_with_package =
+                        |msg: &str| format!("{}@{}: {}", unit.pkg.name(), unit.pkg.version(), msg);
 
-                for (severity, message) in output.log_messages.iter() {
-                    match severity {
-                        Severity::Error => {
-                            bcx.gctx.shell().error(msg_with_package(message))?;
-                        }
-                        Severity::Warning => {
-                            bcx.gctx.shell().warn(msg_with_package(message))?;
+                    for (severity, message) in output.log_messages.iter() {
+                        match severity {
+                            Severity::Error => {
+                                bcx.gctx.shell().error(msg_with_package(message))?;
+                            }
+                            Severity::Warning => {
+                                bcx.gctx.shell().warn(msg_with_package(message))?;
+                            }
                         }
                     }
                 }
@@ -1005,18 +1074,26 @@ impl<'gctx> DrainState<'gctx> {
         Ok(())
     }
 
-    fn bump_warning_count(&mut self, id: JobId, emitted: bool, fixable: bool) {
-        let cnts = self.warning_count.entry(id).or_default();
-        cnts.total += 1;
+    fn bump_warning_count(&mut self, id: JobId, lint: bool, emitted: bool, fixable: bool) {
+        let count = self.warning_count.entry(id).or_default();
+        count.total += 1;
+        if lint {
+            let unit = self.active.get(&id).unwrap();
+            // If this is an upstream dep but we *do* want warnings, make sure that they
+            // don't fail compilation.
+            if unit.is_local() {
+                count.lints += 1;
+            }
+        }
         if !emitted {
-            cnts.duplicates += 1;
+            count.duplicates += 1;
         // Don't add to fixable if it's already been emitted
         } else if fixable {
             // Do not add anything to the fixable warning count if
             // is `NotAllowed` since that indicates there was an
             // error while building this `Unit`
-            if cnts.fixable_allowed() {
-                cnts.fixable = match cnts.fixable {
+            if count.fixable_allowed() {
+                count.fixable = match count.fixable {
                     FixableWarnings::NotAllowed => FixableWarnings::NotAllowed,
                     FixableWarnings::Zero => FixableWarnings::Positive(1),
                     FixableWarnings::Positive(fixable) => FixableWarnings::Positive(fixable + 1),
@@ -1029,19 +1106,13 @@ impl<'gctx> DrainState<'gctx> {
     fn report_warning_count(
         &mut self,
         runner: &mut BuildRunner<'_, '_>,
-        id: JobId,
+        unit: &Unit,
+        count: &WarningCount,
         rustc_workspace_wrapper: &Option<PathBuf>,
+        denied_warnings: bool,
     ) {
         let gctx = runner.bcx.gctx;
-        let count = match self.warning_count.get(&id) {
-            // An error could add an entry for a `Unit`
-            // with 0 warnings but having fixable
-            // warnings be disallowed
-            Some(count) if count.total > 0 => count,
-            None | Some(_) => return,
-        };
-        runner.compilation.warning_count += count.total;
-        let unit = &self.active[&id];
+        runner.compilation.lint_warning_count += count.lints;
         let mut message = descriptive_pkg_name(&unit.pkg.name(), &unit.target, &unit.mode);
         message.push_str(" generated ");
         match count.total {
@@ -1067,20 +1138,17 @@ impl<'gctx> DrainState<'gctx> {
                     // check if `RUSTC_WORKSPACE_WRAPPER` is set and pointing towards
                     // `clippy-driver`.
                     let clippy = std::ffi::OsStr::new("clippy-driver");
-                    let command = match rustc_workspace_wrapper.as_ref().and_then(|x| x.file_stem())
-                    {
-                        Some(wrapper) if wrapper == clippy => "cargo clippy --fix",
-                        _ => "cargo fix",
+                    let is_clippy = rustc_workspace_wrapper.as_ref().and_then(|x| x.file_stem())
+                        == Some(clippy);
+
+                    let command = if is_clippy {
+                        "cargo clippy --fix"
+                    } else {
+                        "cargo fix"
                     };
-                    let mut args = {
-                        let named = unit.target.description_named();
-                        // if its a lib we need to add the package to fix
-                        if unit.target.is_lib() {
-                            format!("{} -p {}", named, unit.pkg.name())
-                        } else {
-                            named
-                        }
-                    };
+
+                    let mut args =
+                        format!("{} -p {}", unit.target.description_named(), unit.pkg.name());
                     if unit.mode.is_rustc_test()
                         && !(unit.target.is_test() || unit.target.is_bench())
                     {
@@ -1090,16 +1158,33 @@ impl<'gctx> DrainState<'gctx> {
                     if fixable > 1 {
                         suggestions.push_str("s")
                     }
+
+                    #[expect(clippy::disallowed_methods, reason = "consistency with clippy")]
                     let _ = write!(
                         message,
-                        " (run `{command} --{args}` to apply {suggestions})"
+                        " (run `{command} --{args}{}` to apply {suggestions})",
+                        if let Some(cli_lints_os) = env::var_os("CLIPPY_ARGS")
+                            && let Ok(cli_lints) = cli_lints_os.into_string()
+                            && is_clippy
+                        {
+                            // Clippy can take lints through the CLI, each lint flag is separated by "__CLIPPY_HACKERY__".
+                            let cli_lints = cli_lints.replace("__CLIPPY_HACKERY__", " ");
+                            let cli_lints = cli_lints.trim_ascii_end(); // Remove that last space left by __CLIPPY_HACKERY__
+                            format!(" -- {cli_lints}")
+                        } else {
+                            "".to_owned()
+                        }
                     );
                 }
             }
         }
         // Errors are ignored here because it is tricky to handle them
         // correctly, and they aren't important.
-        let _ = gctx.shell().warn(message);
+        let _ = if denied_warnings {
+            gctx.shell().error(message)
+        } else {
+            gctx.shell().warn(message)
+        };
     }
 
     fn finish(
@@ -1116,10 +1201,12 @@ impl<'gctx> DrainState<'gctx> {
                 unit.show_warnings(build_runner.bcx.gctx),
             )?;
         }
-        let unlocked = self.queue.finish(unit, &artifact);
+        let unblocked = self.queue.finish(unit, &artifact);
         match artifact {
-            Artifact::All => self.timings.unit_finished(id, unlocked),
-            Artifact::Metadata => self.timings.unit_rmeta_finished(id, unlocked),
+            Artifact::All => self.timings.unit_finished(build_runner, id, unblocked),
+            Artifact::Metadata => self
+                .timings
+                .unit_rmeta_finished(build_runner, id, unblocked),
         }
         Ok(())
     }
@@ -1154,8 +1241,9 @@ impl<'gctx> DrainState<'gctx> {
             // being a compiled package.
             Dirty(dirty_reason) => {
                 if !dirty_reason.is_fresh_build() {
-                    gctx.shell()
-                        .verbose(|shell| dirty_reason.present_to(shell, unit, ws_root))?;
+                    gctx.shell().verbose(|shell| {
+                        dirty_reason.present_to(shell, unit, ws_root, &self.index_to_unit)
+                    })?;
                 }
 
                 if unit.mode.is_doc() {

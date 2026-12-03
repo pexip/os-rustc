@@ -10,8 +10,8 @@ use super::dependency::Dependency;
 use crate::core::dependency::DepKind;
 use crate::core::{FeatureValue, Features, Workspace};
 use crate::util::closest;
-use crate::util::interning::InternedString;
-use crate::util::toml::{is_embedded, ScriptSource};
+use crate::util::frontmatter::ScriptSource;
+use crate::util::toml::is_embedded;
 use crate::{CargoResult, GlobalContext};
 
 /// Dependency table to add deps to.
@@ -99,24 +99,19 @@ impl Manifest {
     }
 
     /// Get the specified table from the manifest.
-    pub fn get_table<'a>(&'a self, table_path: &[String]) -> CargoResult<&'a toml_edit::Item> {
+    pub fn get_table<'a>(&'a self, table_path: &[String]) -> Option<&'a toml_edit::Item> {
         /// Descend into a manifest until the required table is found.
-        fn descend<'a>(
-            input: &'a toml_edit::Item,
-            path: &[String],
-        ) -> CargoResult<&'a toml_edit::Item> {
+        fn descend<'a>(input: &'a toml_edit::Item, path: &[String]) -> Option<&'a toml_edit::Item> {
             if let Some(segment) = path.get(0) {
-                let value = input
-                    .get(&segment)
-                    .ok_or_else(|| non_existent_table_err(segment))?;
+                let value = input.get(&segment)?;
 
                 if value.is_table_like() {
                     descend(value, &path[1..])
                 } else {
-                    Err(non_existent_table_err(segment))
+                    None
                 }
             } else {
-                Ok(input)
+                Some(input)
             }
         }
 
@@ -127,12 +122,12 @@ impl Manifest {
     pub fn get_table_mut<'a>(
         &'a mut self,
         table_path: &[String],
-    ) -> CargoResult<&'a mut toml_edit::Item> {
+    ) -> Option<&'a mut toml_edit::Item> {
         /// Descend into a manifest until the required table is found.
         fn descend<'a>(
             input: &'a mut toml_edit::Item,
             path: &[String],
-        ) -> CargoResult<&'a mut toml_edit::Item> {
+        ) -> Option<&'a mut toml_edit::Item> {
             if let Some(segment) = path.get(0) {
                 let mut default_table = toml_edit::Table::new();
                 default_table.set_implicit(true);
@@ -141,10 +136,10 @@ impl Manifest {
                 if value.is_table_like() {
                     descend(value, &path[1..])
                 } else {
-                    Err(non_existent_table_err(segment))
+                    None
                 }
             } else {
-                Ok(input)
+                Some(input)
             }
         }
 
@@ -277,11 +272,11 @@ impl LocalManifest {
         let mut embedded = None;
         if is_embedded(path) {
             let source = ScriptSource::parse(&data)?;
-            if let Some(frontmatter) = source.frontmatter() {
-                embedded = Some(Embedded::exists(&data, frontmatter));
-                data = frontmatter.to_owned();
-            } else if let Some(shebang) = source.shebang() {
-                embedded = Some(Embedded::after(&data, shebang));
+            if let Some(frontmatter) = source.frontmatter_span() {
+                embedded = Some(Embedded::exists(frontmatter));
+                data = source.frontmatter().unwrap().to_owned();
+            } else if let Some(shebang) = source.shebang_span() {
+                embedded = Some(Embedded::after(shebang));
                 data = String::new();
             } else {
                 embedded = Some(Embedded::start());
@@ -327,12 +322,11 @@ impl LocalManifest {
     }
 
     /// Lookup a dependency.
-    pub fn get_dependency_versions<'s>(
+    pub fn get_dependencies<'s>(
         &'s self,
-        dep_key: &'s str,
         ws: &'s Workspace<'_>,
         unstable_features: &'s Features,
-    ) -> impl Iterator<Item = (DepTable, CargoResult<Dependency>)> + 's {
+    ) -> impl Iterator<Item = (String, DepTable, CargoResult<Dependency>)> + 's {
         let crate_root = self.path.parent().expect("manifest path is absolute");
         self.get_sections()
             .into_iter()
@@ -341,13 +335,7 @@ impl LocalManifest {
                 Some(
                     table
                         .into_iter()
-                        .filter_map(|(key, item)| {
-                            if key.as_str() == dep_key {
-                                Some((table_path.clone(), key, item))
-                            } else {
-                                None
-                            }
-                        })
+                        .map(|(key, item)| (table_path.clone(), key, item))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -361,7 +349,7 @@ impl LocalManifest {
                     &dep_key,
                     &dep_item,
                 );
-                (table_path, dep)
+                (dep_key, table_path, dep)
             })
     }
 
@@ -381,7 +369,9 @@ impl LocalManifest {
             .to_owned();
         let dep_key = dep.toml_key();
 
-        let table = self.get_table_mut(table_path)?;
+        let table = self
+            .get_table_mut(table_path)
+            .expect("manifest validated, path should be to a table");
         if let Some((mut dep_key, dep_item)) = table
             .as_table_like_mut()
             .unwrap()
@@ -411,8 +401,14 @@ impl LocalManifest {
     }
 
     /// Remove entry from a Cargo.toml.
-    pub fn remove_from_table(&mut self, table_path: &[String], name: &str) -> CargoResult<()> {
-        let parent_table = self.get_table_mut(table_path)?;
+    pub fn remove_from_table(
+        &mut self,
+        table_path: &[String],
+        name: &str,
+    ) -> Result<(), MissingDependencyError> {
+        let parent_table = self
+            .get_table_mut(table_path)
+            .expect("manifest validated, path should be to a table");
 
         match parent_table.get_mut(name).filter(|t| !t.is_none()) {
             Some(dep) => {
@@ -437,22 +433,22 @@ impl LocalManifest {
                 let found_table_path = sections.iter().find_map(|(t, i)| {
                     let table_path: Vec<String> =
                         t.to_table().iter().map(|s| s.to_string()).collect();
-                    i.get(name).is_some().then(|| table_path.join("."))
+                    i.get(name).is_some().then(|| table_path)
                 });
 
-                return Err(non_existent_dependency_err(
-                    name,
-                    table_path.join("."),
-                    found_table_path,
-                    alt_name.as_deref(),
-                ));
+                return Err(MissingDependencyError {
+                    expected_name: name.to_owned(),
+                    expected_path: table_path.to_owned(),
+                    alt_name: alt_name,
+                    alt_path: found_table_path,
+                });
             }
         }
 
         Ok(())
     }
 
-    /// Allow mutating depedencies, wherever they live.
+    /// Allow mutating dependencies, wherever they live.
     /// Copied from cargo-edit.
     pub fn get_dependency_tables_mut(
         &mut self,
@@ -533,7 +529,7 @@ impl LocalManifest {
                 .filter_map(|v| v.as_array())
             {
                 for value in values.iter().filter_map(|v| v.as_str()) {
-                    let value = FeatureValue::new(InternedString::new(value));
+                    let value = FeatureValue::new(value.into());
                     if let FeatureValue::Dep { dep_name } = &value {
                         if dep_name.as_str() == dep_key {
                             return true;
@@ -592,31 +588,13 @@ impl Embedded {
         Self::Implicit(0)
     }
 
-    fn after(input: &str, after: &str) -> Self {
-        let span = substr_span(input, after);
-        let end = span.end;
-        Self::Implicit(end)
+    fn after(after: std::ops::Range<usize>) -> Self {
+        Self::Implicit(after.end)
     }
 
-    fn exists(input: &str, exists: &str) -> Self {
-        let span = substr_span(input, exists);
-        Self::Explicit(span)
+    fn exists(exists: std::ops::Range<usize>) -> Self {
+        Self::Explicit(exists)
     }
-}
-
-fn substr_span(haystack: &str, needle: &str) -> std::ops::Range<usize> {
-    let haystack_start_ptr = haystack.as_ptr();
-    let haystack_end_ptr = haystack[haystack.len()..haystack.len()].as_ptr();
-
-    let needle_start_ptr = needle.as_ptr();
-    let needle_end_ptr = needle[needle.len()..needle.len()].as_ptr();
-
-    assert!(needle_end_ptr < haystack_end_ptr);
-    assert!(haystack_start_ptr <= needle_start_ptr);
-    let start = needle_start_ptr as usize - haystack_start_ptr as usize;
-    let end = start + needle.len();
-
-    start..end
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -637,7 +615,7 @@ fn fix_feature_activations(
         .enumerate()
         .filter_map(|(idx, value)| value.as_str().map(|s| (idx, s)))
         .filter_map(|(idx, value)| {
-            let parsed_value = FeatureValue::new(InternedString::new(value));
+            let parsed_value = FeatureValue::new(value.into());
             match status {
                 DependencyStatus::None => match (parsed_value, explicit_dep_activation) {
                     (FeatureValue::Feature(dep_name), false)
@@ -666,7 +644,7 @@ fn fix_feature_activations(
     if status == DependencyStatus::Required {
         for value in feature_values.iter_mut() {
             let parsed_value = if let Some(value) = value.as_str() {
-                FeatureValue::new(InternedString::new(value))
+                FeatureValue::new(value.into())
             } else {
                 continue;
             };
@@ -694,24 +672,39 @@ fn parse_manifest_err() -> anyhow::Error {
     anyhow::format_err!("unable to parse external Cargo.toml")
 }
 
-fn non_existent_table_err(table: impl std::fmt::Display) -> anyhow::Error {
-    anyhow::format_err!("the table `{table}` could not be found.")
+#[derive(Debug)]
+pub struct MissingDependencyError {
+    pub expected_name: String,
+    pub expected_path: Vec<String>,
+    pub alt_path: Option<Vec<String>>,
+    pub alt_name: Option<String>,
 }
 
-fn non_existent_dependency_err(
-    name: impl std::fmt::Display,
-    search_table: impl std::fmt::Display,
-    found_table: Option<impl std::fmt::Display>,
-    alt_name: Option<&str>,
-) -> anyhow::Error {
-    let mut msg = format!("the dependency `{name}` could not be found in `{search_table}`");
-    if let Some(found_table) = found_table {
-        msg.push_str(&format!("; it is present in `{found_table}`",));
-    } else if let Some(alt_name) = alt_name {
-        msg.push_str(&format!("; dependency `{alt_name}` exists",));
+impl std::fmt::Display for MissingDependencyError {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let expected_name = &self.expected_name;
+        let expected_path = self.expected_path.join(".");
+        write!(
+            fmt,
+            "the dependency `{expected_name}` could not be found in `{expected_path}`"
+        )?;
+        if let Some(alt_path) = &self.alt_path {
+            let alt_path = alt_path.join(".");
+            write!(
+                fmt,
+                "\n\nhelp: a dependency with the same name exists in `{alt_path}`"
+            )?;
+        } else if let Some(alt_name) = &self.alt_name {
+            write!(
+                fmt,
+                "\n\nhelp: a dependency with a similar name exists: `{alt_name}`"
+            )?;
+        }
+        Ok(())
     }
-    anyhow::format_err!(msg)
 }
+
+impl std::error::Error for MissingDependencyError {}
 
 fn remove_array_index(array: &mut toml_edit::Array, index: usize) {
     let value = array.remove(index);

@@ -10,7 +10,8 @@ mod issue10800 {
     use std::future::ready;
 
     async fn async_block_await() {
-        //~^ ERROR: unused `async` for function with no await statements
+        //~^ unused_async
+
         async {
             ready(()).await;
         };
@@ -43,7 +44,7 @@ mod issue9695 {
     async fn f() {}
     async fn f2() {}
     async fn f3() {}
-    //~^ ERROR: unused `async` for function with no await statements
+    //~^ unused_async
 
     fn needs_async_fn<F: Future<Output = ()>>(_: fn() -> F) {}
 
@@ -72,7 +73,8 @@ mod issue13466 {
 }
 
 async fn foo() -> i32 {
-    //~^ ERROR: unused `async` for function with no await statements
+    //~^ unused_async
+
     4
 }
 
@@ -84,7 +86,8 @@ struct S;
 
 impl S {
     async fn unused(&self) -> i32 {
-        //~^ ERROR: unused `async` for function with no await statements
+        //~^ unused_async
+
         1
     }
 
@@ -112,7 +115,33 @@ macro_rules! async_trait_impl {
 }
 async_trait_impl!();
 
-fn main() {
-    foo();
-    bar();
+fn main() {}
+
+mod issue14704 {
+    use std::sync::Arc;
+
+    trait Action {
+        async fn cancel(self: Arc<Self>) {}
+    }
+}
+
+mod issue15305 {
+    async fn todo_task() -> Result<(), String> {
+        todo!("Implement task");
+    }
+
+    async fn unimplemented_task() -> Result<(), String> {
+        unimplemented!("Implement task");
+    }
+}
+
+mod issue16835 {
+    async fn todo_task(_arg: i32) {
+        todo!()
+    }
+
+    async fn unimplemented_task(_arg: i32) {
+        let a = 1;
+        unimplemented!()
+    }
 }

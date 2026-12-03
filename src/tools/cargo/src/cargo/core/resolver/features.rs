@@ -43,27 +43,27 @@ use crate::core::dependency::{ArtifactTarget, DepKind, Dependency};
 use crate::core::resolver::types::FeaturesSet;
 use crate::core::resolver::{Resolve, ResolveBehavior};
 use crate::core::{FeatureValue, PackageId, PackageIdSpec, PackageSet, Workspace};
-use crate::util::interning::{InternedString, INTERNED_DEFAULT};
 use crate::util::CargoResult;
-use anyhow::{bail, Context};
+use crate::util::interning::{INTERNED_DEFAULT, InternedString};
+use anyhow::{Context, bail};
 use itertools::Itertools;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// The key used in various places to store features for a particular dependency.
 /// The actual discrimination happens with the [`FeaturesFor`] type.
-type PackageFeaturesKey = (PackageId, FeaturesFor);
+pub type PackageFeaturesKey = (PackageId, FeaturesFor);
 /// Map of activated features.
-type ActivateMap = HashMap<PackageFeaturesKey, BTreeSet<InternedString>>;
+pub type ActivateMap = HashMap<PackageFeaturesKey, BTreeSet<InternedString>>;
 
 /// Set of all activated features for all packages in the resolve graph.
 pub struct ResolvedFeatures {
-    activated_features: ActivateMap,
+    pub activated_features: ActivateMap,
     /// Optional dependencies that should be built.
     ///
     /// The value is the `name_in_toml` of the dependencies.
-    activated_dependencies: ActivateMap,
-    opts: FeatureOpts,
+    pub activated_dependencies: ActivateMap,
+    pub opts: FeatureOpts,
 }
 
 /// Options for how the feature resolver works.
@@ -306,7 +306,7 @@ impl CliFeatures {
             .flat_map(|s| s.split_whitespace())
             .flat_map(|s| s.split(','))
             .filter(|s| !s.is_empty())
-            .map(InternedString::new)
+            .map(|s| s.into())
             .map(FeatureValue::new)
             .collect()
     }
@@ -802,6 +802,67 @@ impl<'a, 'gctx> FeatureResolver<'a, 'gctx> {
             }
         }
 
+        /// Returns the `FeaturesFor` needed for this dependency.
+        ///
+        /// This includes the `FeaturesFor` for artifact dependencies, which
+        /// might specify multiple targets.
+        fn artifact_features_for(
+            this: &mut FeatureResolver<'_, '_>,
+            pkg_id: PackageId,
+            dep: &Dependency,
+            lib_fk: FeaturesFor,
+            unstable_json_spec: bool,
+        ) -> CargoResult<Vec<FeaturesFor>> {
+            let Some(artifact) = dep.artifact() else {
+                return Ok(vec![lib_fk]);
+            };
+            let mut result = Vec::new();
+            let host_triple = this.target_data.rustc.host;
+            // Not all targets may be queried before resolution since artifact
+            // dependencies and per-pkg-targets are not immediately known.
+            let mut activate_target = |target| {
+                let name = dep.name_in_toml();
+                this.target_data
+                    .merge_compile_kind(CompileKind::Target(target))
+                    .with_context(|| {
+                        format!(
+                            "failed to determine target information for target `{target}`.\n  \
+                             Artifact dependency `{name}` in package `{pkg_id}` requires building \
+                             for `{target}`",
+                            target = target.rustc_target()
+                        )
+                    })
+            };
+
+            if let Some(target) = artifact.target() {
+                match target {
+                    ArtifactTarget::Force(target) => {
+                        activate_target(target)?;
+                        result.push(FeaturesFor::ArtifactDep(target))
+                    }
+                    // FIXME: this needs to interact with the `default-target`
+                    // and `forced-target` values of the dependency
+                    ArtifactTarget::BuildDependencyAssumeTarget => {
+                        for kind in this.requested_targets {
+                            let target = match kind {
+                                CompileKind::Host => {
+                                    CompileTarget::new(&host_triple, unstable_json_spec).unwrap()
+                                }
+                                CompileKind::Target(target) => *target,
+                            };
+                            activate_target(target)?;
+                            result.push(FeaturesFor::ArtifactDep(target));
+                        }
+                    }
+                }
+            }
+            if artifact.is_lib() || artifact.target().is_none() {
+                result.push(lib_fk);
+            }
+            Ok(result)
+        }
+
+        let unstable_json_spec = self.ws.gctx().cli_unstable().json_target_spec;
         self.resolve
             .deps(pkg_id)
             .map(|(dep_id, deps)| {
@@ -849,80 +910,17 @@ impl<'a, 'gctx> FeatureResolver<'a, 'gctx> {
                         // All this may result in a dependency being built multiple times
                         // for various targets which are either specified in the manifest
                         // or on the cargo command-line.
-                        let lib_fk = if fk == FeaturesFor::default() {
-                            (self.track_for_host && (dep.is_build() || self.has_proc_macro_lib(dep_id)))
-                                .then(|| FeaturesFor::HostDep)
-                                .unwrap_or_default()
+                        let lib_fk = if fk != FeaturesFor::HostDep
+                            && self.track_for_host
+                            && (dep.is_build() || self.has_proc_macro_lib(dep_id))
+                        {
+                            FeaturesFor::HostDep
                         } else {
                             fk
                         };
 
-                        // `artifact_target_keys` are produced to fulfil the needs of artifacts that have a target specification.
-                        let artifact_target_keys = dep
-                            .artifact()
-                            .map(|artifact| {
-                                let host_triple = self.target_data.rustc.host;
-                                // not all targets may be queried before resolution since artifact dependencies
-                                // and per-pkg-targets are not immediately known.
-                                let mut activate_target = |target| {
-                                    let name = dep.name_in_toml();
-                                    self.target_data
-                                        .merge_compile_kind(CompileKind::Target(target))
-                                        .with_context(|| format!("failed to determine target information for target `{target}`.\n  \
-                                        Artifact dependency `{name}` in package `{pkg_id}` requires building for `{target}`", target = target.rustc_target()))
-                                };
-                                CargoResult::Ok((
-                                    artifact.is_lib(),
-                                    artifact
-                                        .target()
-                                        .map(|target| {
-                                            CargoResult::Ok(match target {
-                                                ArtifactTarget::Force(target) => {
-                                                    activate_target(target)?;
-                                                    vec![FeaturesFor::ArtifactDep(target)]
-                                                }
-                                                // FIXME: this needs to interact with the `default-target` and `forced-target` values
-                                                // of the dependency
-                                                ArtifactTarget::BuildDependencyAssumeTarget => self
-                                                    .requested_targets
-                                                    .iter()
-                                                    .map(|kind| match kind {
-                                                        CompileKind::Host => {
-                                                            CompileTarget::new(&host_triple)
-                                                                .unwrap()
-                                                        }
-                                                        CompileKind::Target(target) => *target,
-                                                    })
-                                                    .map(|target| {
-                                                        activate_target(target)?;
-                                                        Ok(FeaturesFor::ArtifactDep(target))
-                                                    })
-                                                    .collect::<CargoResult<_>>()?,
-                                            })
-                                        })
-                                        .transpose()?,
-                                ))
-                            })
-                            .transpose()?;
-
-                        let dep_fks = match artifact_target_keys {
-                            // The artifact is also a library and does specify custom
-                            // targets.
-                            // The library's feature key needs to be used alongside
-                            // the keys artifact targets.
-                            Some((is_lib, Some(mut dep_fks))) if is_lib => {
-                                dep_fks.push(lib_fk);
-                                dep_fks
-                            }
-                            // The artifact is not a library, but does specify
-                            // custom targets.
-                            // Use only these targets feature keys.
-                            Some((_, Some(dep_fks))) => dep_fks,
-                            // There is no artifact in the current dependency
-                            // or there is no target specified on the artifact.
-                            // Use the standard feature key without any alteration.
-                            Some((_, None)) | None => vec![lib_fk],
-                        };
+                        let dep_fks =
+                            artifact_features_for(self, pkg_id, dep, lib_fk, unstable_json_spec)?;
                         Ok(dep_fks.into_iter().map(move |dep_fk| (dep, dep_fk)))
                     })
                     .flatten_ok()

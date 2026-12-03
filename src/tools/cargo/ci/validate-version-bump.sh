@@ -2,7 +2,7 @@
 # This script checks if a crate needs a version bump.
 #
 # At the time of writing, it doesn't check what kind of bump is required.
-# In the future, we could take SemVer compatibliity into account, like
+# In the future, we could take SemVer compatibility into account, like
 # integrating `cargo-semver-checks` of else
 #
 # Inputs:
@@ -19,4 +19,7 @@ head_sha=$(git rev-parse "${HEAD_SHA:-HEAD}")
 echo "Base revision is $base_sha"
 echo "Head revision is $head_sha"
 
-cargo bump-check --base-rev "$base_sha" --head-rev "$head_sha"
+echo "::group::Building xtask"
+cargo bump-check --help
+echo "::endgroup::"
+cargo bump-check --github --base-rev "$base_sha" --head-rev "$head_sha"

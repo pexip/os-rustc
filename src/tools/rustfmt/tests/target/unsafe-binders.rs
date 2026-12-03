@@ -1,3 +1,5 @@
+#![feature(unsafe_binders)]
+
 fn foo() -> unsafe<'a> &'a () {}
 
 struct Foo {
@@ -7,3 +9,5 @@ struct Foo {
 struct Bar(unsafe<'a> &'a ());
 
 impl Trait for unsafe<'a> &'a () {}
+
+fn empty() -> unsafe<> () {}

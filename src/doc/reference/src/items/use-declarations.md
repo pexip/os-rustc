@@ -1,23 +1,18 @@
+r[items.use]
 # Use declarations
 
-r[items.use]
-
 r[items.use.syntax]
-> **<sup>Syntax:</sup>**\
-> _UseDeclaration_ :\
-> &nbsp;&nbsp; `use` _UseTree_ `;`
->
-> _UseTree_ :\
-> &nbsp;&nbsp; &nbsp;&nbsp; ([_SimplePath_]<sup>?</sup> `::`)<sup>?</sup> `*`\
-> &nbsp;&nbsp; | ([_SimplePath_]<sup>?</sup> `::`)<sup>?</sup> `{` (_UseTree_ ( `,`  _UseTree_ )<sup>\*</sup> `,`<sup>?</sup>)<sup>?</sup> `}`\
-> &nbsp;&nbsp; | [_SimplePath_]&nbsp;( `as` ( [IDENTIFIER] | `_` ) )<sup>?</sup>
+```grammar,items
+UseDeclaration -> `use` UseTree `;`
+
+UseTree ->
+      (SimplePath? `::`)? `*`
+    | (SimplePath? `::`)? `{` (UseTree ( `,`  UseTree )* `,`?)? `}`
+    | SimplePath ( `as` ( IDENTIFIER | `_` ) )?
+```
 
 r[items.use.intro]
-A _use declaration_ creates one or more local name bindings synonymous with
-some other [path]. Usually a `use` declaration is used to shorten the path
-required to refer to a module item. These declarations may appear in [modules]
-and [blocks], usually at the top.
-A `use` declaration is also sometimes called an _import_, or, if it is public, a _re-export_.
+A _use declaration_ creates one or more local name bindings synonymous with some other [path]. Usually a `use` declaration is used to shorten the path required to refer to a module item. These declarations may appear in [modules] and [blocks], usually at the top. A `use` declaration is also sometimes called an _import_, or, if it is public, a _re-export_.
 
 [path]: ../paths.md
 [modules]: modules.md
@@ -27,25 +22,19 @@ r[items.use.forms]
 Use declarations support a number of convenient shortcuts:
 
 r[items.use.forms.multiple]
-* Simultaneously binding a list of paths with a common prefix, using the
-  brace syntax `use a::b::{c, d, e::f, g::h::i};`
+* Simultaneously binding a list of paths with a common prefix, using the brace syntax `use a::b::{c, d, e::f, g::h::i};`
 
 r[items.use.forms.self]
-* Simultaneously binding a list of paths with a common prefix and their common
-  parent module, using the `self` keyword, such as `use a::b::{self, c, d::e};`
+* Simultaneously binding a list of paths with a common prefix and their common parent module, using the `self` keyword, such as `use a::b::{self, c, d::e};`
 
 r[items.use.forms.as]
-* Rebinding the target name as a new local name, using the syntax `use p::q::r
-  as x;`. This can also be used with the last two features:
-  `use a::b::{self as ab, c as abc}`.
+* Rebinding the target name as a new local name, using the syntax `use p::q::r as x;`. This can also be used with the last two features: `use a::b::{self as ab, c as abc}`.
 
 r[items.use.forms.glob]
-* Binding all paths matching a given prefix, using the asterisk wildcard syntax
-  `use a::b::*;`.
+* Binding all paths matching a given prefix, using the asterisk wildcard syntax `use a::b::*;`.
 
 r[items.use.forms.nesting]
-* Nesting groups of the previous features multiple times, such as
-  `use a::b::{self as ab, c, d::{*, e::f}};`
+* Nesting groups of the previous features multiple times, such as `use a::b::{self as ab, c, d::{*, e::f}};`
 
 An example of `use` declarations:
 
@@ -70,21 +59,14 @@ fn main() {
 }
 ```
 
+r[items.use.visibility]
 ## `use` Visibility
 
-r[items.use.visibility]
-
 r[items.use.visibility.intro]
-Like items, `use` declarations are private to the containing module, by
-default. Also like items, a `use` declaration can be public, if qualified by
-the `pub` keyword. Such a `use` declaration serves to _re-export_ a name. A
-public `use` declaration can therefore _redirect_ some public name to a
-different target definition: even a definition with a private canonical path,
-inside a different module.
+Like items, `use` declarations are private to the containing module, by default. Also like items, a `use` declaration can be public, if qualified by the `pub` keyword. Such a `use` declaration serves to _re-export_ a name. A public `use` declaration can therefore _redirect_ some public name to a different target definition: even a definition with a private canonical path, inside a different module.
 
 r[items.use.visibility.unambiguous]
-If a sequence of such redirections form a cycle or
-cannot be resolved unambiguously, they represent a compile-time error.
+If a sequence of such redirections form a cycle or cannot be resolved unambiguously, they represent a compile-time error.
 
 An example of re-exporting:
 
@@ -103,29 +85,26 @@ fn main() {
 }
 ```
 
-In this example, the module `quux` re-exports two public names defined in
-`foo`.
-
-## `use` Paths
+In this example, the module `quux` re-exports two public names defined in `foo`.
 
 r[items.use.path]
+## `use` Paths
 
 r[items.use.path.intro]
-The [paths] that are allowed in a `use` item follow the [_SimplePath_] grammar and are similar to the paths that may be used in an expression.
-They may create bindings for:
+The [paths] that are allowed in a `use` item follow the [SimplePath] grammar and are similar to the paths that may be used in an expression. They may create bindings for:
 
 * Nameable [items]
 * [Enum variants]
 * [Built-in types]
 * [Attributes]
 * [Derive macros]
+* [`macro_rules`]
 
 r[items.use.path.disallowed]
 They cannot import [associated items], [generic parameters], [local variables], paths with [`Self`], or [tool attributes]. More restrictions are described below.
 
 r[items.use.path.namespace]
-`use` will create bindings for all [namespaces] from the imported entities, with the exception that a `self` import will only import from the type namespace (as described below).
-For example, the following illustrates creating bindings for the same name in two namespaces:
+`use` will create bindings for all [namespaces] from the imported entities, with the exception that a `self` import will only import from the type namespace (as described below). For example, the following illustrates creating bindings for the same name in two namespaces:
 
 ```rust
 mod stuff {
@@ -141,9 +120,9 @@ fn example() {
 }
 ```
 
-r[items.use.path.edition2015]
-> **Edition differences**: In the 2015 edition, `use` paths are relative to the crate root.
-> For example:
+r[items.use.path.edition2018]
+> [!EDITION-2018]
+> In the 2015 edition, `use` paths are relative to the crate root. For example:
 >
 > ```rust,edition2015
 > mod foo {
@@ -161,16 +140,12 @@ r[items.use.path.edition2015]
 > # fn main() {}
 > ```
 >
-> The 2015 edition does not allow use declarations to reference the [extern prelude].
-> Thus, [`extern crate`] declarations are still required in 2015 to reference an external crate in a `use` declaration.
-> Beginning with the 2018 edition, `use` declarations can specify an external crate dependency the same way `extern crate` can.
-
-## `as` renames
+> The 2015 edition does not allow use declarations to reference the [extern prelude]. Thus, [`extern crate`] declarations are still required in 2015 to reference an external crate in a `use` declaration. Beginning with the 2018 edition, `use` declarations can specify an external crate dependency the same way `extern crate` can.
 
 r[items.use.as]
+## `as` renames
 
-The `as` keyword can be used to change the name of an imported entity.
-For example:
+The `as` keyword can be used to change the name of an imported entity. For example:
 
 ```rust
 // Creates a non-public alias `bar` for the function `foo`.
@@ -181,13 +156,11 @@ mod inner {
 }
 ```
 
+r[items.use.multiple-syntax]
 ## Brace syntax
 
-r[items.use.multiple-syntax]
-
 r[items.use.multiple-syntax.intro]
-Braces can be used in the last segment of the path to import multiple entities from the previous segment, or, if there are no previous segments, from the current scope.
-Braces can be nested, creating a tree of paths, where each grouping of segments is logically combined with its parent to create a full path.
+Braces can be used in the last segment of the path to import multiple entities from the previous segment, or, if there are no previous segments, from the current scope. Braces can be nested, creating a tree of paths, where each grouping of segments is logically combined with its parent to create a full path.
 
 ```rust
 // Creates bindings to:
@@ -201,15 +174,15 @@ r[items.use.multiple-syntax.empty]
 An empty brace does not import anything, though the leading path is validated that it is accessible.
 <!-- This is slightly wrong, see: https://github.com/rust-lang/rust/issues/61826 -->
 
-r[items.use.multiple-syntax.edition2015]
-> **Edition differences**: In the 2015 edition, paths are relative to the crate root, so an import such as `use {foo, bar};` will import the names `foo` and `bar` from the crate root, whereas starting in 2018, those names are relative to the current scope.
-
-## `self` imports
+r[items.use.multiple-syntax.edition2018]
+> [!EDITION-2018]
+> In the 2015 edition, paths are relative to the crate root, so an import such as `use {foo, bar};` will import the names `foo` and `bar` from the crate root, whereas starting in 2018, those names are relative to the current scope.
 
 r[items.use.self]
+## `self` imports
 
 r[items.use.self.intro]
-The keyword `self` may be used within [brace syntax](#brace-syntax) to create a binding of the parent entity under its own name.
+The keyword `self` may be used within [brace syntax] to create a binding of the parent entity under its own name.
 
 ```rust
 mod stuff {
@@ -227,9 +200,46 @@ mod example {
 # fn main() {}
 ```
 
+> [!NOTE]
+> `self` may also be used as the first segment of a path. The use of `self` as the first segment and inside a `use` brace is logically the same; it means the current module of the parent segment, or the current module if there is no parent segment. See [`self`] in the paths chapter for more information on the meaning of a leading `self`.
+
+r[items.use.self.trailing]
+`self` may appear as the last segment of a `use` path, preceded by `::`. A path of the form `P::self` is equivalent to `P::{self}`, and `P::self as name` is equivalent to `P::{self as name}`.
+
+```rust
+mod m {
+    pub enum E { V1, V2 }
+}
+use m::self as _; // Equivalent to `use m::{self as _};`.
+use m::E::self; // Equivalent to `use m::E::{self};`.
+# fn main() {}
+```
+
+> [!NOTE]
+> See [paths.qualifiers.mod-self.trailing] for restrictions on the preceding path.
+
+r[items.use.self.module]
+When `self` is used within [brace syntax], the path preceding the brace group must resolve to a [module], [enumeration], or [trait].
+
+```rust
+mod m {
+    pub enum E { V1, V2 }
+    pub trait Tr { fn f(&self); }
+}
+use m::{self as _}; // OK: Modules can be parents of `self`.
+use m::E::{self, V1}; // OK: Enums can be parents of `self`.
+use m::Tr::{self}; // OK: Traits can be parents of `self`.
+# fn main() {}
+```
+
+```rust,compile_fail,E0432
+struct S {}
+use S::{self as _}; // ERROR: Structs cannot be parents of `self`.
+# fn main() {}
+```
+
 r[items.use.self.namespace]
-`self` only creates a binding from the [type namespace] of the parent entity.
-For example, in the following, only the `foo` mod is imported:
+`self` only creates a binding from the [type namespace] of the parent entity. For example, in the following, only the `foo` mod is imported:
 
 ```rust,compile_fail
 mod bar {
@@ -246,17 +256,11 @@ fn main() {
 }
 ```
 
-> **Note**: `self` may also be used as the first segment of a path.
-> The usage of `self` as the first segment and inside a `use` brace is logically the same; it means the current module of the parent segment, or the current module if there is no parent segment.
-> See [`self`] in the paths chapter for more information on the meaning of a leading `self`.
-
+r[items.use.glob]
 ## Glob imports
 
-r[items.use.glob]
-
 r[items.use.glob.intro]
-The `*` character may be used as the last segment of a `use` path to import all importable entities from the entity of the preceding segment.
-For example:
+The `*` character may be used as the last segment of a `use` path to import all importable entities from the entity of the preceding segment. For example:
 
 ```rust
 // Creates a non-public alias to `bar`.
@@ -278,9 +282,7 @@ mod foo {
 ```
 
 r[items.use.glob.shadowing]
-Items and named imports are allowed to shadow names from glob imports in the same [namespace].
-That is, if there is a name already defined by another item in the same namespace, the glob import will be shadowed.
-For example:
+Items and named imports are allowed to shadow names from glob imports in the same [namespace]. That is, if there is a name already defined by another item in the same namespace, the glob import will be shadowed. For example:
 
 ```rust
 // This creates a binding to the `clashing::Foo` tuple struct
@@ -309,30 +311,27 @@ mod clashing {
 }
 ```
 
+> [!NOTE]
+> For areas where shadowing is not allowed, see [name resolution ambiguities].
+
 r[items.use.glob.last-segment-only]
 `*` cannot be used as the first or intermediate segments.
 
 r[items.use.glob.self-import]
 `*` cannot be used to import a module's contents into itself (such as `use self::*;`).
 
-r[items.use.glob.edition2015]
-> **Edition differences**: In the 2015 edition, paths are relative to the crate root, so an import such as `use *;` is valid, and it means to import everything from the crate root.
-> This cannot be used in the crate root itself.
-
-## Underscore Imports
+r[items.use.glob.edition2018]
+> [!EDITION-2018]
+> In the 2015 edition, paths are relative to the crate root, so an import such as `use *;` is valid, and it means to import everything from the crate root. This cannot be used in the crate root itself.
 
 r[items.use.as-underscore]
+## Underscore imports
 
 r[items.use.as-underscore.intro]
-Items can be imported without binding to a name by using an underscore with
-the form `use path as _`. This is particularly useful to import a trait so
-that its methods may be used without importing the trait's symbol, for example
-if the trait's symbol may conflict with another symbol. Another example is to
-link an external crate without importing its name.
+Items can be imported without binding to a name by using an underscore with the form `use path as _`. This is particularly useful to import a trait so that its methods may be used without importing the trait's symbol, for example if the trait's symbol may conflict with another symbol. Another example is to link an external crate without importing its name.
 
 r[items.use.as-underscore.glob]
-Asterisk glob imports will import items imported with `_` in their unnameable
-form.
+Asterisk glob imports will import items imported with `_` in their unnameable form.
 
 ```rust
 mod foo {
@@ -353,9 +352,7 @@ fn main() {
 ```
 
 r[items.use.as-underscore.macro]
-The unique, unnameable symbols are created after macro expansion so that
-macros may safely emit multiple references to `_` imports. For example, the
-following should not produce an error:
+The unique, unnameable symbols are created after macro expansion so that macros may safely emit multiple references to `_` imports. For example, the following should not produce an error:
 
 ```rust
 macro_rules! m {
@@ -368,106 +365,128 @@ m!(use std as _;);
 // use std as _;
 ```
 
+r[items.use.restrictions]
 ## Restrictions
 
-r[items.use.restrictions]
+The following rules are restrictions for valid `use` declarations.
 
-The following are restrictions for valid `use` declarations:
+r[items.use.restrictions.crate-alias]
+When using `crate` to import the current crate, you must use `as` to define the binding name.
 
-r[items.use.restrictions.crate]
-* `use crate;` must use `as` to define the name to which to bind the crate root.
+> [!EXAMPLE]
+> ```rust
+> use crate as root;
+> use crate::{self as root2};
+>
+> // Not allowed:
+> // use crate;
+> // use crate::{self};
+> ```
 
-r[items.use.restrictions.self]
-* `use {self};` is an error; there must be a leading segment when using `self`.
+r[items.use.restrictions.macro-crate-alias]
+When using [`$crate`] in a macro transcriber to import the current crate, you must use `as` to define the binding name.
+
+> [!EXAMPLE]
+> ```rust
+> macro_rules! import_crate_root {
+>     () => {
+>         use $crate as my_crate;
+>         use $crate::{self as my_crate2};
+>     };
+> }
+> ```
+
+r[items.use.restrictions.self-alias]
+When using `self` to import the current module, you must use `as` to define the binding name.
+
+> [!EXAMPLE]
+> ```rust
+> use {self as this_module};
+> use self as this_module2;
+> use self::{self as this_module3};
+>
+> // Not allowed:
+> // use {self};
+> // use self;
+> // use self::{self};
+> ```
+
+r[items.use.restrictions.super-alias]
+When using `super` to import a parent module, you must use `as` to define the binding name.
+
+> [!EXAMPLE]
+> ```rust
+> mod a {
+>     mod b {
+>         use super as parent;
+>         use super::{self as parent2};
+>         use self::super as parent3;
+>         use super::super as grandparent;
+>         use super::super::{self as grandparent2};
+>
+>         // Not allowed:
+>         // use super;
+>         // use super::{self};
+>         // use self::super;
+>         // use super::super;
+>         // use super::super::{self};
+>     }
+> }
+> ```
+
+r[items.use.restrictions.extern-prelude]
+`::` as the [extern prelude] cannot be imported.
+
+> [!EXAMPLE]
+> ```rust,edition2018,compile_fail
+> use ::{self as root}; //~ Error
+> ```
+
+> [!EDITION-2018]
+> In the 2015 edition, the prefix `::` refers to the crate root, so `use ::{self as root};` is allowed because it is same as `use crate::{self as root};`. Starting with the 2018 edition the `::` prefix refers to the extern prelude, which cannot be directly imported.
+>
+> ```rust,edition2015
+> use ::{self as root}; //~ Ok
+> ```
 
 r[items.use.restrictions.duplicate-name]
-* As with any item definition, `use` imports cannot create duplicate bindings of the same name in the same namespace in a module or block.
-
-r[items.use.restrictions.macro-crate]
-* `use` paths with `$crate` are not allowed in a [`macro_rules`] expansion.
+As with any item definition, `use` imports cannot create duplicate bindings of the same name in the same namespace in a module or block.
 
 r[items.use.restrictions.variant]
-* `use` paths cannot refer to enum variants through a [type alias]. For example:
-  ```rust,compile_fail
-  enum MyEnum {
-      MyVariant
-  }
-  type TypeAlias = MyEnum;
+`use` paths cannot refer to enum variants through a [type alias].
 
-  use MyEnum::MyVariant; //~ OK
-  use TypeAlias::MyVariant; //~ ERROR
-  ```
+> [!EXAMPLE]
+> ```rust,compile_fail
+> enum MyEnum {
+>   MyVariant
+> }
+> type TypeAlias = MyEnum;
+>
+> use MyEnum::MyVariant; //~ OK
+> use TypeAlias::MyVariant; //~ ERROR
+> ```
 
-## Ambiguities
-
-r[items.use.ambiguities]
-
-> **Note**: This section is incomplete.
-
-r[items.use.ambiguities.intro]
-Some situations are an error when there is an ambiguity as to which name a `use` declaration refers. This happens when there are two name candidates that do not resolve to the same entity.
-
-r[items.use.ambiguities.glob]
-Glob imports are allowed to import conflicting names in the same namespace as long as the name is not used.
-For example:
-
-```rust
-mod foo {
-    pub struct Qux;
-}
-
-mod bar {
-    pub struct Qux;
-}
-
-use foo::*;
-use bar::*; //~ OK, no name conflict.
-
-fn main() {
-    // This would be an error, due to the ambiguity.
-    //let x = Qux;
-}
-```
-
-Multiple glob imports are allowed to import the same name, and that name is allowed to be used, if the imports are of the same item (following re-exports). The visibility of the name is the maximum visibility of the imports. For example:
-
-```rust
-mod foo {
-    pub struct Qux;
-}
-
-mod bar {
-    pub use super::foo::Qux;
-}
-
-// These both import the same `Qux`. The visibility of `Qux`
-// is `pub` because that is the maximum visibility between
-// these two `use` declarations.
-pub use bar::*;
-use foo::*;
-
-fn main() {
-    let _: Qux = Qux;
-}
-```
-
-[_SimplePath_]: ../paths.md#simple-paths
+[`$crate`]: paths.qualifiers.macro-crate
+[Attributes]: ../attributes.md
+[brace syntax]: items.use.multiple-syntax
+[Built-in types]: ../types.md
+[Derive macros]: macro.proc.derive
+[Enum variants]: enumerations.md
+[enumeration]: items.enum
 [`extern crate`]: extern-crates.md
 [`macro_rules`]: ../macros-by-example.md
 [`self`]: ../paths.md#self
 [associated items]: associated-items.md
-[Attributes]: ../attributes.md
-[Built-in types]: ../types.md
-[Derive macros]: ../procedural-macros.md#derive-macros
-[Enum variants]: enumerations.md
 [extern prelude]: ../names/preludes.md#extern-prelude
 [generic parameters]: generics.md
-[IDENTIFIER]: ../identifiers.md
 [items]: ../items.md
 [local variables]: ../variables.md
+[module]: items.mod
+[name resolution ambiguities]: names.resolution.expansion.imports.ambiguity
 [namespace]: ../names/namespaces.md
 [namespaces]: ../names/namespaces.md
 [paths]: ../paths.md
 [tool attributes]: ../attributes.md#tool-attributes
+[trait]: items.traits
 [type alias]: type-aliases.md
 [type namespace]: ../names/namespaces.md

@@ -1,41 +1,34 @@
 //! Utilities for handling git repositories, mainly around
 //! authentication/cloning.
 
-use crate::core::{GitReference, Verbosity};
+use crate::core::{GitReference, SourceId};
 use crate::sources::git::fetch::RemoteKind;
 use crate::sources::git::oxide;
 use crate::sources::git::oxide::cargo_config_to_gitoxide_overrides;
-use crate::util::errors::CargoResult;
-use crate::util::{
-    human_readable_bytes, network, GlobalContext, IntoUrl, MetricsCounter, Progress,
-};
-use anyhow::{anyhow, Context as _};
-use cargo_util::{paths, ProcessBuilder};
-use curl::easy::List;
+use crate::sources::git::source::GitSource;
+use crate::sources::source::Source as _;
+use crate::util::HumanBytes;
+use crate::util::errors::{CargoResult, GitCliError};
+use crate::util::{GlobalContext, IntoUrl, MetricsCounter, Progress, network};
+
+use anyhow::{Context as _, anyhow};
+use cargo_util::{ProcessBuilder, paths};
+use cargo_util_terminal::Verbosity;
 use git2::{ErrorClass, ObjectType, Oid};
-use serde::ser;
-use serde::Serialize;
+use http::{Request, StatusCode};
+use tracing::{debug, info};
+use url::Url;
+
 use std::borrow::Cow;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::str;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tracing::{debug, info};
-use url::Url;
 
 /// A file indicates that if present, `git reset` has been done and a repo
 /// checkout is ready to go. See [`GitCheckout::reset`] for why we need this.
 const CHECKOUT_READY_LOCK: &str = ".cargo-ok";
-
-fn serialize_str<T, S>(t: &T, s: S) -> Result<S::Ok, S::Error>
-where
-    T: fmt::Display,
-    S: ser::Serializer,
-{
-    s.collect_str(t)
-}
 
 /// A short abbreviated OID.
 ///
@@ -50,11 +43,14 @@ impl GitShortID {
 }
 
 /// A remote repository. It gets cloned into a local [`GitDatabase`].
-#[derive(PartialEq, Clone, Debug, Serialize)]
+#[derive(PartialEq, Clone, Debug)]
 pub struct GitRemote {
     /// URL to a remote repository.
-    #[serde(serialize_with = "serialize_str")]
-    url: Url,
+    ///
+    /// This may differ from the [`SourceId`] URL when the original URL
+    /// can't be represented as a WHATWG [`Url`], for example SCP-like URLs.
+    /// See <https://github.com/rust-lang/cargo/issues/16740>.
+    url: String,
 }
 
 /// A local clone of a remote repository's database. Multiple [`GitCheckout`]s
@@ -83,11 +79,20 @@ pub struct GitCheckout<'a> {
 impl GitRemote {
     /// Creates an instance for a remote repository URL.
     pub fn new(url: &Url) -> GitRemote {
-        GitRemote { url: url.clone() }
+        GitRemote {
+            url: url.as_str().to_owned(),
+        }
+    }
+
+    /// Creates an instance with an URL that may not be a valid WHATWG URL.
+    ///
+    /// This is needed because [`SourceId`] hasn't yet supported SCP-like URLs.
+    pub(super) fn new_from_str(url: String) -> GitRemote {
+        GitRemote { url }
     }
 
     /// Gets the remote repository URL.
-    pub fn url(&self) -> &Url {
+    pub fn url(&self) -> &str {
         &self.url
     }
 
@@ -105,13 +110,15 @@ impl GitRemote {
         &self,
         into: &Path,
         db: Option<GitDatabase>,
+        manifest_reference: &GitReference,
         reference: &GitReference,
         gctx: &GlobalContext,
     ) -> CargoResult<(GitDatabase, git2::Oid)> {
         if let Some(mut db) = db {
             fetch(
                 &mut db.repo,
-                self.url.as_str(),
+                self.url(),
+                manifest_reference,
                 reference,
                 gctx,
                 RemoteKind::GitDependency,
@@ -133,7 +140,8 @@ impl GitRemote {
         let mut repo = init(into, true)?;
         fetch(
             &mut repo,
-            self.url.as_str(),
+            self.url(),
+            manifest_reference,
             reference,
             gctx,
             RemoteKind::GitDependency,
@@ -170,6 +178,7 @@ impl GitDatabase {
         rev: git2::Oid,
         dest: &Path,
         gctx: &GlobalContext,
+        quiet: bool,
     ) -> CargoResult<GitCheckout<'_>> {
         // If the existing checkout exists, and it is fresh, use it.
         // A non-fresh checkout can happen if the checkout operation was
@@ -183,7 +192,7 @@ impl GitDatabase {
             Some(co) => co,
             None => {
                 let (checkout, guard) = GitCheckout::clone_into(dest, self, rev, gctx)?;
-                checkout.update_submodules(gctx)?;
+                checkout.update_submodules(gctx, quiet)?;
                 guard.mark_ok()?;
                 checkout
             }
@@ -274,11 +283,11 @@ impl<'a> GitCheckout<'a> {
     }
 
     /// Gets the remote repository URL.
-    fn remote_url(&self) -> &Url {
-        &self.database.remote.url()
+    fn remote_url(&self) -> &str {
+        self.database.remote.url()
     }
 
-    /// Clone a repo for a `revision` into a local path from a `datatabase`.
+    /// Clone a repo for a `revision` into a local path from a `database`.
     /// This is a filesystem-to-filesystem clone.
     fn clone_into(
         into: &Path,
@@ -385,24 +394,27 @@ impl<'a> GitCheckout<'a> {
     /// Submodules set to `none` won't be fetched.
     ///
     /// [^1]: <https://git-scm.com/docs/git-submodule#Documentation/git-submodule.txt-none>
-    fn update_submodules(&self, gctx: &GlobalContext) -> CargoResult<()> {
-        return update_submodules(&self.repo, gctx, self.remote_url().as_str());
+    fn update_submodules(&self, gctx: &GlobalContext, quiet: bool) -> CargoResult<()> {
+        return update_submodules(&self.repo, gctx, quiet, self.remote_url());
 
         /// Recursive helper for [`GitCheckout::update_submodules`].
         fn update_submodules(
             repo: &git2::Repository,
             gctx: &GlobalContext,
+            quiet: bool,
             parent_remote_url: &str,
         ) -> CargoResult<()> {
             debug!("update submodules for: {:?}", repo.workdir().unwrap());
 
             for mut child in repo.submodules()? {
-                update_submodule(repo, &mut child, gctx, parent_remote_url).with_context(|| {
-                    format!(
-                        "failed to update submodule `{}`",
-                        child.name().unwrap_or("")
-                    )
-                })?;
+                update_submodule(repo, &mut child, gctx, quiet, parent_remote_url).with_context(
+                    || {
+                        format!(
+                            "failed to update submodule `{}`",
+                            child.name().unwrap_or("")
+                        )
+                    },
+                )?;
             }
             Ok(())
         }
@@ -412,6 +424,7 @@ impl<'a> GitCheckout<'a> {
             parent: &git2::Repository,
             child: &mut git2::Submodule<'_>,
             gctx: &GlobalContext,
+            quiet: bool,
             parent_remote_url: &str,
         ) -> CargoResult<()> {
             child.init(false)?;
@@ -448,10 +461,10 @@ impl<'a> GitCheckout<'a> {
                 let target = repo.head()?.target();
                 Ok((target, repo))
             });
-            let mut repo = match head_and_repo {
+            let repo = match head_and_repo {
                 Ok((head, repo)) => {
                     if child.head_id() == head {
-                        return update_submodules(&repo, gctx, &child_remote_url);
+                        return update_submodules(&repo, gctx, quiet, &child_remote_url);
                     }
                     repo
                 }
@@ -461,25 +474,43 @@ impl<'a> GitCheckout<'a> {
                     init(&path, false)?
                 }
             };
-            // Fetch data from origin and reset to the head commit
+            // Fetch submodule database and checkout to target revision
             let reference = GitReference::Rev(head.to_string());
-            gctx.shell()
-                .status("Updating", format!("git submodule `{child_remote_url}`"))?;
-            fetch(
-                &mut repo,
-                &child_remote_url,
-                &reference,
-                gctx,
-                RemoteKind::GitDependency,
-            )
-            .with_context(|| {
-                let name = child.name().unwrap_or("");
-                format!("failed to fetch submodule `{name}` from {child_remote_url}",)
-            })?;
 
-            let obj = repo.find_object(head, None)?;
-            reset(&repo, &obj, gctx)?;
-            update_submodules(&repo, gctx, &child_remote_url)
+            // SCP-like URL is not a WHATWG Standard URL.
+            // `url` crate can't parse SCP-like URLs.
+            // We convert to `ssh://` for SourceId,
+            // but preserve the original URL for fetch to maintain correct semantics
+            // See <https://github.com/rust-lang/cargo/issues/16740>
+            let (source_url, fetch_url) = match child_remote_url.as_ref().into_url() {
+                Ok(url) => (url, None),
+                Err(_) => {
+                    let ssh_url = scp_to_ssh(&child_remote_url)
+                        .ok_or_else(|| anyhow::format_err!("invalid url `{child_remote_url}`"))?
+                        .as_str()
+                        .into_url()?;
+                    (ssh_url, Some(child_remote_url.into_owned()))
+                }
+            };
+
+            // GitSource created from SourceId without git precise will result to
+            // locked_rev being Deferred and fetch_db always try to fetch if online
+            let source_id =
+                SourceId::for_git(&source_url, reference)?.with_git_precise(Some(head.to_string()));
+
+            let mut source = match &fetch_url {
+                Some(url) => GitSource::new_for_submodule(source_id, url.to_owned(), gctx)?,
+                None => GitSource::new(source_id, gctx)?,
+            };
+            source.set_quiet(quiet);
+
+            let (db, actual_rev) = source.fetch_db(true).with_context(|| {
+                let name = child.name().unwrap_or("");
+                let url = fetch_url.unwrap_or_else(|| source_url.to_string());
+                format!("failed to fetch submodule `{name}` from {url}")
+            })?;
+            db.copy_to(actual_rev, repo.path(), gctx, quiet)?;
+            Ok(())
         }
     }
 }
@@ -517,8 +548,9 @@ impl CheckoutGuard {
 ///   (`git@github.com:rust-lang/cargo.git` is not a valid WHATWG URL)
 ///
 /// To overcome these, this patch always tries [`Url::parse`] first to normalize
-/// the path. If it couldn't, append the relative path as the last resort and
-/// pray the remote git service supports non-normalized URLs.
+/// the path. If it couldn't, append the relative path and/or convert SCP-like URLs
+/// to ssh:// format as the last resorts and pray the remote git service supports
+/// non-normalized URLs.
 ///
 /// See also rust-lang/cargo#12404 and rust-lang/cargo#12295.
 ///
@@ -553,6 +585,17 @@ fn absolute_submodule_url<'s>(base_url: &str, submodule_url: &'s str) -> CargoRe
     };
 
     Ok(absolute_url)
+}
+
+/// Converts an SCP-like URL to `ssh://` format.
+fn scp_to_ssh(url: &str) -> Option<String> {
+    let mut gix_url = gix::url::parse(gix::bstr::BStr::new(url.as_bytes())).ok()?;
+    if gix_url.serialize_alternative_form && gix_url.scheme == gix::url::Scheme::Ssh {
+        gix_url.serialize_alternative_form = false;
+        Some(gix_url.to_bstring().to_string())
+    } else {
+        None
+    }
 }
 
 /// Prepare the authentication callbacks for cloning a git repository.
@@ -799,12 +842,14 @@ where
             | ErrorClass::FetchHead
             | ErrorClass::Ssh
             | ErrorClass::Http => {
-                let mut msg = "network failure seems to have happened\n".to_string();
-                msg.push_str(
-                    "if a proxy or similar is necessary `net.git-fetch-with-cli` may help here\n",
-                );
-                msg.push_str(
-                    "https://doc.rust-lang.org/cargo/reference/config.html#netgit-fetch-with-cli",
+                let msg = format!(
+                    concat!(
+                        "network failure seems to have happened\n",
+                        "if a proxy or similar is necessary `net.git-fetch-with-cli` may help here\n",
+                        "https://doc.rust-lang.org/cargo/reference/config.html#netgit-fetch-with-cli",
+                        "{}"
+                    ),
+                    note_github_pull_request(url).unwrap_or_default()
                 );
                 err = err.context(msg);
             }
@@ -914,8 +959,8 @@ pub fn with_fetch_options(
                         counter.add(stats.received_bytes(), now);
                         last_update = now;
                     }
-                    let (rate, unit) = human_readable_bytes(counter.rate() as u64);
-                    format!(", {:.2}{}/s", rate, unit)
+                    let rate = HumanBytes(counter.rate() as u64);
+                    format!(", {rate:.2}/s")
                 };
                 progress
                     .tick(stats.indexed_objects(), stats.total_objects(), &msg)
@@ -952,18 +997,16 @@ pub fn with_fetch_options(
 pub fn fetch(
     repo: &mut git2::Repository,
     remote_url: &str,
-    reference: &GitReference,
+    manifest_reference: &GitReference,
+    locked_reference: &GitReference,
     gctx: &GlobalContext,
     remote_kind: RemoteKind,
 ) -> CargoResult<()> {
-    if gctx.frozen() {
+    if let Some(offline_flag) = gctx.offline_flag() {
         anyhow::bail!(
-            "attempting to update a git repository, but --frozen \
+            "attempting to update a git repository, but {offline_flag} \
              was specified"
         )
-    }
-    if !gctx.network_allowed() {
-        anyhow::bail!("can't update a git repository in the offline mode")
     }
 
     let shallow = remote_kind.to_shallow_setting(repo.is_shallow(), gctx);
@@ -971,7 +1014,7 @@ pub fn fetch(
     // Flag to keep track if the rev is a full commit hash
     let mut fast_path_rev: bool = false;
 
-    let oid_to_fetch = match github_fast_path(repo, remote_url, reference, gctx) {
+    let oid_to_fetch = match github_fast_path(repo, remote_url, locked_reference, gctx) {
         Ok(FastPathRev::UpToDate) => return Ok(()),
         Ok(FastPathRev::NeedsFetch(rev)) => Some(rev),
         Ok(FastPathRev::Indeterminate) => None,
@@ -992,7 +1035,7 @@ pub fn fetch(
     // The `+` symbol on the refspec means to allow a forced (fast-forward)
     // update which is needed if there is ever a force push that requires a
     // fast-forward.
-    match reference {
+    match locked_reference {
         // For branches and tags we can fetch simply one reference and copy it
         // locally, no need to fetch other branches/tags.
         GitReference::Branch(b) => {
@@ -1014,7 +1057,7 @@ pub fn fetch(
                 fast_path_rev = true;
                 refspecs.push(format!("+{0}:refs/commit/{0}", oid_to_fetch));
             } else if !matches!(shallow, gix::remote::fetch::Shallow::NoChange)
-                && rev.parse::<Oid>().is_ok()
+                && rev_to_oid(rev).is_some()
             {
                 // There is a specific commit to fetch and we will do so in shallow-mode only
                 // to not disturb the previous logic.
@@ -1023,6 +1066,12 @@ pub fn fetch(
                 // The reason we write to `refs/remotes/origin/HEAD` is that it's of special significance
                 // when during `GitReference::resolve()`, but otherwise it shouldn't matter.
                 refspecs.push(format!("+{0}:refs/remotes/origin/HEAD", rev));
+            } else if let GitReference::Rev(rev) = manifest_reference
+                && rev.starts_with("refs/")
+            {
+                // If the lockfile has a commit. we can't directly fetch it (unless we're talking
+                // to GitHub), so we fetch the ref associated with it from the manifest.
+                refspecs.push(format!("+{0}:{0}", rev));
             } else {
                 // We don't know what the rev will point to. To handle this
                 // situation we fetch all branches and tags, and then we pray
@@ -1034,8 +1083,9 @@ pub fn fetch(
         }
     }
 
+    debug!("doing a fetch for {remote_url}");
     let result = if let Some(true) = gctx.net_config()?.git_fetch_with_cli {
-        fetch_with_cli(repo, remote_url, &refspecs, tags, gctx)
+        fetch_with_cli(repo, remote_url, &refspecs, tags, shallow, gctx)
     } else if gctx.cli_unstable().gitoxide.map_or(false, |git| git.fetch) {
         fetch_with_gitoxide(repo, remote_url, refspecs, tags, shallow, gctx)
     } else {
@@ -1079,14 +1129,21 @@ fn fetch_with_cli(
     url: &str,
     refspecs: &[String],
     tags: bool,
+    shallow: gix::remote::fetch::Shallow,
     gctx: &GlobalContext,
 ) -> CargoResult<()> {
+    debug!(target: "git-fetch", backend = "git-cli");
+
     let mut cmd = ProcessBuilder::new("git");
     cmd.arg("fetch");
     if tags {
         cmd.arg("--tags");
     } else {
         cmd.arg("--no-tags");
+    }
+    if let gix::remote::fetch::Shallow::DepthAtRemote(depth) = shallow {
+        let depth = 0i32.saturating_add_unsigned(depth.get());
+        cmd.arg(format!("--depth={depth}"));
     }
     match gctx.shell().verbosity() {
         Verbosity::Normal => {}
@@ -1114,7 +1171,11 @@ fn fetch_with_cli(
         .cwd(repo.path());
     gctx.shell()
         .verbose(|s| s.status("Running", &cmd.to_string()))?;
-    cmd.exec()?;
+    network::retry::with_retry(gctx, || {
+        cmd.exec()
+            .map_err(|error| GitCliError::new(error, true).into())
+    })?;
+
     Ok(())
 }
 
@@ -1126,12 +1187,15 @@ fn fetch_with_gitoxide(
     shallow: gix::remote::fetch::Shallow,
     gctx: &GlobalContext,
 ) -> CargoResult<()> {
+    debug!(target: "git-fetch", backend = "gitoxide");
+
     let git2_repo = repo;
     let config_overrides = cargo_config_to_gitoxide_overrides(gctx)?;
     let repo_reinitialized = AtomicBool::default();
     let res = oxide::with_retry_and_progress(
-        &git2_repo.path().to_owned(),
+        git2_repo.path(),
         gctx,
+        remote_url,
         &|repo_path,
           should_interrupt,
           mut progress,
@@ -1187,7 +1251,7 @@ fn fetch_with_gitoxide(
                     );
                     let outcome = connection
                         .prepare_fetch(&mut progress, gix::remote::ref_map::Options::default())?
-                        .with_shallow(shallow.clone().into())
+                        .with_shallow(shallow.clone())
                         .receive(&mut progress, should_interrupt)?;
                     Ok(outcome)
                 });
@@ -1234,7 +1298,8 @@ fn fetch_with_libgit2(
     shallow: gix::remote::fetch::Shallow,
     gctx: &GlobalContext,
 ) -> CargoResult<()> {
-    debug!("doing a fetch for {remote_url}");
+    debug!(target: "git-fetch", backend = "libgit2");
+
     let git_config = git2::Config::open_default()?;
     with_fetch_options(&git_config, remote_url, gctx, &mut |mut opts| {
         if tags {
@@ -1294,47 +1359,30 @@ fn fetch_with_libgit2(
 /// descriptors, getting us dangerously close to blowing out the OS limits of
 /// how many fds we can have open. This is detailed in [#4403].
 ///
-/// To try to combat this problem we attempt a `git gc` here. Note, though, that
-/// we may not even have `git` installed on the system! As a result we
-/// opportunistically try a `git gc` when the pack directory looks too big, and
-/// failing that we just blow away the repository and start over.
-///
-/// In theory this shouldn't be too expensive compared to the network request
-/// we're about to issue.
+/// Instead of trying to be clever about when gc is needed, we just run
+/// `git gc --auto` and let git figure it out. It checks its own thresholds
+/// (gc.auto, gc.autoPackLimit) and either does the work or exits quickly.
+/// If git isn't installed, no worries - we skip it.
 ///
 /// [#4403]: https://github.com/rust-lang/cargo/issues/4403
 fn maybe_gc_repo(repo: &mut git2::Repository, gctx: &GlobalContext) -> CargoResult<()> {
-    // Here we arbitrarily declare that if you have more than 100 files in your
-    // `pack` folder that we need to do a gc.
-    let entries = match repo.path().join("objects/pack").read_dir() {
-        Ok(e) => e.count(),
-        Err(_) => {
-            debug!("skipping gc as pack dir appears gone");
-            return Ok(());
-        }
-    };
-    let max = gctx
-        .get_env("__CARGO_PACKFILE_LIMIT")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(100);
-    if entries < max {
-        debug!("skipping gc as there's only {} pack files", entries);
-        return Ok(());
+    // Let git decide whether gc is actually needed based on its own thresholds
+    // (gc.auto, gc.autoPackLimit). This avoids duplicating git's internal logic
+    // for deciding when housekeeping is needed.
+    //
+    // For testing purposes, __CARGO_PACKFILE_LIMIT can be set to override
+    // gc.autoPackLimit, which has the same meaning. This lets tests force gc
+    // to run by setting a low threshold without depending on git's defaults.
+    let mut cmd = Command::new("git");
+    if let Ok(limit) = gctx.get_env("__CARGO_PACKFILE_LIMIT") {
+        cmd.arg(format!("-c gc.autoPackLimit={}", limit));
     }
+    cmd.arg("gc").arg("--auto").current_dir(repo.path());
 
-    // First up, try a literal `git gc` by shelling out to git. This is pretty
-    // likely to fail though as we may not have `git` installed. Note that
-    // libgit2 doesn't currently implement the gc operation, so there's no
-    // equivalent there.
-    match Command::new("git")
-        .arg("gc")
-        .current_dir(repo.path())
-        .output()
-    {
+    match cmd.output() {
         Ok(out) => {
             debug!(
-                "git-gc status: {}\n\nstdout ---\n{}\nstderr ---\n{}",
+                "git-gc --auto status: {}\n\nstdout ---\n{}\nstderr ---\n{}",
                 out.status,
                 String::from_utf8_lossy(&out.stdout),
                 String::from_utf8_lossy(&out.stderr)
@@ -1345,7 +1393,7 @@ fn maybe_gc_repo(repo: &mut git2::Repository, gctx: &GlobalContext) -> CargoResu
                 return Ok(());
             }
         }
-        Err(e) => debug!("git-gc failed to spawn: {}", e),
+        Err(e) => debug!("git-gc --auto failed to spawn: {}", e),
     }
 
     // Alright all else failed, let's start over.
@@ -1532,36 +1580,23 @@ fn github_fast_path(
         "https://api.github.com/repos/{}/{}/commits/{}",
         username, repository, github_branch_name,
     );
-    let mut handle = gctx.http()?.borrow_mut();
     debug!("attempting GitHub fast path for {}", url);
-    handle.get(true)?;
-    handle.url(&url)?;
-    handle.useragent("cargo")?;
-    handle.follow_location(true)?; // follow redirects
-    handle.http_headers({
-        let mut headers = List::new();
-        headers.append("Accept: application/vnd.github.3.sha")?;
-        if let Some(local_object) = local_object {
-            headers.append(&format!("If-None-Match: \"{}\"", local_object))?;
-        }
-        headers
-    })?;
-
-    let mut response_body = Vec::new();
-    let mut transfer = handle.transfer();
-    transfer.write_function(|data| {
-        response_body.extend_from_slice(data);
-        Ok(data.len())
-    })?;
-    transfer.perform()?;
-    drop(transfer); // end borrow of handle so that response_code can be called
-
-    let response_code = handle.response_code()?;
-    if response_code == 304 {
+    let mut request =
+        Request::get(url).header(http::header::ACCEPT, "application/vnd.github.3.sha");
+    if let Some(local_object) = local_object {
+        request = request.header(http::header::IF_NONE_MATCH, &format!("\"{local_object}\""));
+    }
+    let response = gctx
+        .http_async()?
+        .request_blocking(request.body(Vec::new())?)?;
+    let response_code = response.status();
+    if response_code == StatusCode::NOT_MODIFIED {
         debug!("github fast path up-to-date");
         Ok(FastPathRev::UpToDate)
-    } else if response_code == 200 {
-        let oid_to_fetch = str::from_utf8(&response_body)?.parse::<Oid>()?;
+    } else if response_code == StatusCode::OK
+        && let Some(oid_to_fetch) = rev_to_oid(str::from_utf8(&response.body())?)
+    {
+        // response expected to be a full hash hexstring (40 or 64 chars)
         debug!("github fast path fetch {oid_to_fetch}");
         Ok(FastPathRev::NeedsFetch(oid_to_fetch))
     } else {
@@ -1576,6 +1611,33 @@ fn github_fast_path(
 /// Whether a `url` is one from GitHub.
 fn is_github(url: &Url) -> bool {
     url.host_str() == Some("github.com")
+}
+
+// Give some messages on GitHub PR URL given as is
+pub(crate) fn note_github_pull_request(url: &str) -> Option<String> {
+    if let Ok(url) = url.parse::<Url>()
+        && is_github(&url)
+    {
+        let path_segments = url
+            .path_segments()
+            .map(|p| p.into_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        if let [owner, repo, "pull", pr_number, ..] = path_segments[..] {
+            let repo_url = format!("https://github.com/{owner}/{repo}.git");
+            let rev = format!("refs/pull/{pr_number}/head");
+            return Some(format!(
+                concat!(
+                    "\n\nnote: GitHub url {} is not a repository. \n",
+                    "help: Replace the dependency with \n",
+                    "       `git = \"{}\" rev = \"{}\"` \n",
+                    "   to specify pull requests as dependencies' revision."
+                ),
+                url, repo_url, rev
+            ));
+        }
+    }
+
+    None
 }
 
 /// Whether a `rev` looks like a commit hash (ASCII hex digits).
@@ -1594,7 +1656,22 @@ fn is_short_hash_of(rev: &str, oid: Oid) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::absolute_submodule_url;
+    use super::*;
+
+    #[test]
+    fn github_fast_path_full_hash_returns_needs_fetch() {
+        let temp_dir = tempfile::TempDir::new().unwrap();
+        let mut repo = git2::Repository::init_bare(temp_dir.path()).unwrap();
+        let full_hash = "c9040898c9183ddbb9402dcbf749ed06d6ea90ad";
+        let reference = GitReference::Rev(full_hash.to_string());
+        let gctx = GlobalContext::default().unwrap();
+        let expected_oid = rev_to_oid(full_hash).unwrap();
+
+        let result =
+            github_fast_path(&mut repo, "https://github.com/user/repo", &reference, &gctx).unwrap();
+
+        assert!(matches!(result, FastPathRev::NeedsFetch(oid) if oid == expected_oid));
+    }
 
     #[test]
     fn test_absolute_submodule_url() {

@@ -1,7 +1,8 @@
 //! A target tuple for OpenWrt MIPS64 targets.
 
-use crate::abi::Endian;
-use crate::spec::{Target, TargetOptions, base};
+use rustc_abi::Endian;
+
+use crate::spec::{Arch, CfgAbi, LlvmAbi, Target, TargetMetadata, TargetOptions, base};
 
 pub(crate) fn target() -> Target {
     let mut base = base::linux_musl::opts();
@@ -12,19 +13,21 @@ pub(crate) fn target() -> Target {
     Target {
         // LLVM doesn't recognize "muslabi64" yet.
         llvm_target: "mips64-unknown-linux-musl".into(),
-        metadata: crate::spec::TargetMetadata {
-            description: Some("MIPS64 for OpenWrt Linux musl 1.2.3".into()),
+        metadata: TargetMetadata {
+            description: Some("MIPS64 for OpenWrt Linux musl 1.2.5".into()),
             tier: Some(3),
             host_tools: Some(false),
             std: Some(true),
         },
         pointer_width: 64,
         data_layout: "E-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128".into(),
-        arch: "mips64".into(),
+        arch: Arch::Mips64,
         options: TargetOptions {
-            abi: "abi64".into(),
+            vendor: "openwrt".into(),
+            cfg_abi: CfgAbi::Abi64,
             endian: Endian::Big,
             mcount: "_mcount".into(),
+            llvm_abiname: LlvmAbi::N64,
             ..base
         },
     }

@@ -4,7 +4,7 @@ autoload -U regexp-replace
 
 _cargo() {
     local curcontext="$curcontext" ret=1
-    local -a command_scope_spec common parallel features msgfmt triple target registry
+    local -a command_scope_spec common jobs parallel features manifest msgfmt triple target registry
     local -a state line state_descr # These are set by _arguments
     typeset -A opt_args
 
@@ -12,6 +12,7 @@ _cargo() {
         '(-q --quiet)*'{-v,--verbose}'[use verbose output]'
         '(-q --quiet -v --verbose)'{-q,--quiet}'[no output printed to stdout]'
         '-Z+[pass unstable (nightly-only) flags to cargo]: :_cargo_unstable_flags'
+        '--offline[run without accessing the network]'
         '--frozen[require that Cargo.lock and cache are up-to-date]'
         '--locked[require that Cargo.lock is up-to-date]'
         '--color=[specify colorization option]:coloring:(auto always never)'
@@ -60,10 +61,13 @@ _cargo() {
         "--no-default-features[don't build the default features]"
     )
 
+    manifest=(
+        '(-m --manifest-path)'{-m+,--manifest-path=}'[specify path to manifest]:path:_directories'
+    )
+
     msgfmt='--message-format=[specify error format]:error format [human]:(human json short)'
     triple='--target=[specify target triple]:target triple:_cargo_target_triple'
     target='--target-dir=[specify directory for all generated artifacts]:directory:_directories'
-    manifest='--manifest-path=[specify path to manifest]:path:_directories'
     registry='--registry=[specify registry to use]:registry'
 
     case $state in
@@ -110,7 +114,6 @@ _cargo() {
                         "${command_scope_spec[@]}" \
                         '(-p --package)'{-p+,--package=}'[specify package to build]:package:_cargo_package_names' \
                         '--release[build in release mode]' \
-                        '--build-plan[output the build plan in JSON]' \
                         '--ignore-rust-version[Ignore rust-version specification in packages]'
                         ;;
 
@@ -250,7 +253,6 @@ _cargo() {
                         '--index=[specify registry index]:index' \
                         '--allow-dirty[allow dirty working directories to be packaged]' \
                         "--no-verify[don't verify the contents by building them]" \
-                        '--token=[specify token to use when uploading]:token' \
                         '--dry-run[perform all checks without uploading]'
                         ;;
 

@@ -2,13 +2,17 @@
 //!
 //! [`--unit-graph`]: https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#unit-graph
 
+use cargo_util_schemas::core::PackageIdSpec;
+
+use crate::GlobalContext;
+use crate::core::Target;
 use crate::core::compiler::Unit;
 use crate::core::compiler::{CompileKind, CompileMode};
+use crate::core::dependency::Dependency;
 use crate::core::profiles::{Profile, UnitFor};
-use crate::core::{PackageId, Target};
-use crate::util::interning::InternedString;
 use crate::util::CargoResult;
-use crate::GlobalContext;
+use crate::util::Unhashed;
+use crate::util::interning::InternedString;
 use std::collections::HashMap;
 
 /// The dependency graph of Units.
@@ -24,16 +28,26 @@ pub struct UnitDep {
     pub unit_for: UnitFor,
     /// The name the parent uses to refer to this dependency.
     pub extern_crate_name: InternedString,
-    /// If `Some`, the name of the dependency if renamed in toml.
-    /// It's particularly interesting to artifact dependencies which rely on it
-    /// for naming their environment variables. Note that the `extern_crate_name`
-    /// cannot be used for this as it also may be the build target itself,
-    /// which isn't always the renamed dependency name.
+    /// The dependency name as written in the manifest (including a rename).
+    ///
+    /// `None` means this edge does not carry a manifest dep name. For example,
+    /// std edges in build-std or synthetic edges for build script executions.
+    /// When `None`, the package name is typically used by callers as a fallback.
+    ///
+    /// This is mainly for Cargo-synthesized outputs
+    /// (artifact env vars and `CARGO_DEP_*` metadata env)
+    /// and is distinct from `extern_crate_name`.
     pub dep_name: Option<InternedString>,
     /// Whether or not this is a public dependency.
     pub public: bool,
     /// If `true`, the dependency should not be added to Rust's prelude.
     pub noprelude: bool,
+    /// If `true`, the dependency will not trigger Rust lint.
+    pub nounused: bool,
+    /// The manifest dependency that gave rise to this dependency
+    ///
+    /// Skip hashing as this is redundant and for book keekping purposes only
+    pub manifest_deps: Unhashed<Option<Vec<Dependency>>>,
 }
 
 const VERSION: u32 = 1;
@@ -47,7 +61,7 @@ struct SerializedUnitGraph<'a> {
 
 #[derive(serde::Serialize)]
 struct SerializedUnit<'a> {
-    pkg_id: PackageId,
+    pkg_id: PackageIdSpec,
     target: &'a Target,
     profile: &'a Profile,
     platform: CompileKind,
@@ -68,6 +82,9 @@ struct SerializedUnitDep {
     // This is only set on nightly since it is unstable.
     #[serde(skip_serializing_if = "Option::is_none")]
     noprelude: Option<bool>,
+    // This is only set on nightly since it is unstable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nounused: Option<bool>,
     // Intentionally not including `unit_for` because it is a low-level
     // internal detail that is mostly used for building the graph.
 }
@@ -95,21 +112,26 @@ pub fn emit_serialized_unit_graph(
                 .iter()
                 .map(|unit_dep| {
                     // https://github.com/rust-lang/rust/issues/64260 when stabilized.
-                    let (public, noprelude) = if gctx.nightly_features_allowed {
-                        (Some(unit_dep.public), Some(unit_dep.noprelude))
+                    let (public, noprelude, nounused) = if gctx.nightly_features_allowed {
+                        (
+                            Some(unit_dep.public),
+                            Some(unit_dep.noprelude),
+                            Some(unit_dep.nounused),
+                        )
                     } else {
-                        (None, None)
+                        (None, None, None)
                     };
                     SerializedUnitDep {
                         index: indices[&unit_dep.unit],
                         extern_crate_name: unit_dep.extern_crate_name,
                         public,
                         noprelude,
+                        nounused,
                     }
                 })
                 .collect();
             SerializedUnit {
-                pkg_id: unit.pkg.package_id(),
+                pkg_id: unit.pkg.package_id().to_spec(),
                 target: &unit.target,
                 profile: &unit.profile,
                 platform: unit.kind,

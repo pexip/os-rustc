@@ -1,14 +1,16 @@
 //! Tests for workspace member errors.
 
+use crate::prelude::*;
+use cargo::core::Workspace;
+use cargo::core::compiler::UserIntent;
 use cargo::core::resolver::ResolveError;
-use cargo::core::{compiler::CompileMode, Shell, Workspace};
 use cargo::ops::{self, CompileOptions};
 use cargo::util::{context::GlobalContext, errors::ManifestError};
 use cargo_test_support::paths;
-use cargo_test_support::prelude::*;
 use cargo_test_support::project;
 use cargo_test_support::registry;
 use cargo_test_support::str;
+use cargo_util_terminal::Shell;
 
 /// Tests inclusion of a `ManifestError` pointing to a member manifest
 /// when that manifest fails to deserialize.
@@ -48,13 +50,11 @@ fn toml_deserialize_manifest_error() {
     p.cargo("check")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[ERROR] invalid string
-expected `"`, `'`
+[ERROR] extra `=`, expected nothing
  --> bar/Cargo.toml:8:25
   |
 8 |                 foobar == "0.55"
   |                         ^
-  |
 [ERROR] failed to load manifest for dependency `bar`
 
 "#]])
@@ -155,7 +155,7 @@ fn member_manifest_version_error() {
         paths::cargo_home(),
     );
     let ws = Workspace::new(&p.root().join("Cargo.toml"), &gctx).unwrap();
-    let compile_options = CompileOptions::new(&gctx, CompileMode::Build).unwrap();
+    let compile_options = CompileOptions::new(&gctx, UserIntent::Build).unwrap();
     let member_bar = ws.members().find(|m| &*m.name() == "bar").unwrap();
 
     let error = ops::compile(&ws, &compile_options).map(|_| ()).unwrap_err();

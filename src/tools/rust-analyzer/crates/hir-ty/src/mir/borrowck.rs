@@ -5,22 +5,27 @@
 
 use std::iter;
 
-use hir_def::{DefWithBodyId, HasModule};
+use either::Either;
+use hir_def::HasModule;
 use la_arena::ArenaMap;
 use rustc_hash::FxHashMap;
 use stdx::never;
-use triomphe::Arc;
 
 use crate::{
-    db::{HirDatabase, InternedClosure},
-    mir::Operand,
-    utils::ClosureSubst,
-    ClosureId, Interner, Substitution, Ty, TyExt, TypeFlags,
+    InferBodyId,
+    closure_analysis::ProjectionKind as HirProjectionKind,
+    db::{HirDatabase, InternedClosureId},
+    display::DisplayTarget,
+    mir::OperandKind,
+    next_solver::{
+        DbInterner, ParamEnv, StoredTy, Ty, TypingMode,
+        infer::{DbInternerInferExt, InferCtxt},
+    },
 };
 
 use super::{
-    BasicBlockId, BorrowKind, LocalId, MirBody, MirLowerError, MirSpan, MutBorrowKind, Place,
-    ProjectionElem, Rvalue, StatementKind, TerminatorKind,
+    BasicBlockId, BorrowKind, LocalId, MirBody, MirLowerError, MirSpan, MutBorrowKind, Operand,
+    Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,13 +38,13 @@ pub enum MutabilityReason {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MovedOutOfRef {
-    pub ty: Ty,
+    pub ty: StoredTy,
     pub span: MirSpan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartiallyMoved {
-    pub ty: Ty,
+    pub ty: StoredTy,
     pub span: MirSpan,
     pub local: LocalId,
 }
@@ -53,98 +58,164 @@ pub struct BorrowRegion {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BorrowckResult {
-    pub mir_body: Arc<MirBody>,
+    owner: Either<InferBodyId, InternedClosureId>,
     pub mutability_of_locals: ArenaMap<LocalId, MutabilityReason>,
     pub moved_out_of_ref: Vec<MovedOutOfRef>,
     pub partially_moved: Vec<PartiallyMoved>,
     pub borrow_regions: Vec<BorrowRegion>,
 }
 
-fn all_mir_bodies(
-    db: &dyn HirDatabase,
-    def: DefWithBodyId,
-    mut cb: impl FnMut(Arc<MirBody>),
-) -> Result<(), MirLowerError> {
-    fn for_closure(
-        db: &dyn HirDatabase,
-        c: ClosureId,
-        cb: &mut impl FnMut(Arc<MirBody>),
+impl BorrowckResult {
+    pub fn mir_body<'db>(&self, db: &'db dyn HirDatabase) -> &'db MirBody {
+        match self.owner {
+            Either::Left(it) => db.mir_body(it).unwrap(),
+            Either::Right(it) => db.mir_body_for_closure(it).unwrap(),
+        }
+    }
+}
+
+fn all_mir_bodies<'db>(
+    db: &'db dyn HirDatabase,
+    def: InferBodyId,
+    mut cb: impl FnMut(&'db MirBody, Either<InferBodyId, InternedClosureId>) -> BorrowckResult,
+    mut merge_from_closures: impl FnMut(
+        (&mut BorrowckResult, &'db MirBody),
+        (&BorrowckResult, &'db MirBody),
+    ),
+) -> Result<Box<[BorrowckResult]>, MirLowerError> {
+    fn for_closure<'db>(
+        db: &'db dyn HirDatabase,
+        c: InternedClosureId,
+        results: &mut Vec<(BorrowckResult, &'db MirBody)>,
+        cb: &mut impl FnMut(&'db MirBody, Either<InferBodyId, InternedClosureId>) -> BorrowckResult,
+        merge_from_closures: &mut impl FnMut(
+            (&mut BorrowckResult, &'db MirBody),
+            (&BorrowckResult, &'db MirBody),
+        ),
     ) -> Result<(), MirLowerError> {
         match db.mir_body_for_closure(c) {
             Ok(body) => {
-                cb(body.clone());
-                body.closures.iter().try_for_each(|&it| for_closure(db, it, cb))
+                let parent_index = results.len();
+                results.push((cb(body, Either::Right(c)), body));
+                body.closures
+                    .iter()
+                    .try_for_each(|&it| for_closure(db, it, results, cb, merge_from_closures))?;
+                merge(results, merge_from_closures, parent_index);
+                Ok(())
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.clone()),
         }
     }
+
+    fn merge<'db>(
+        results: &mut [(BorrowckResult, &'db MirBody)],
+        merge: &mut impl FnMut((&mut BorrowckResult, &'db MirBody), (&BorrowckResult, &'db MirBody)),
+        parent_index: usize,
+    ) {
+        let (parent_and_before, children) = results.split_at_mut(parent_index + 1);
+        let (parent, parent_mir_body) = &mut parent_and_before[parent_and_before.len() - 1];
+        children.iter().for_each(|(child, child_mir_body)| {
+            merge((parent, parent_mir_body), (child, child_mir_body))
+        });
+    }
+
+    let mut results = Vec::new();
     match db.mir_body(def) {
         Ok(body) => {
-            cb(body.clone());
-            body.closures.iter().try_for_each(|&it| for_closure(db, it, &mut cb))
+            results.push((cb(body, Either::Left(def)), body));
+            body.closures.iter().try_for_each(|&it| {
+                for_closure(db, it, &mut results, &mut cb, &mut merge_from_closures)
+            })?;
+            merge(&mut results, &mut merge_from_closures, 0);
+            Ok(results.into_iter().map(|(it, _)| it).collect())
         }
-        Err(e) => Err(e),
+        Err(e) => Err(e.clone()),
     }
 }
 
+#[salsa_macros::tracked(returns(ref), lru = 2024)]
 pub fn borrowck_query(
     db: &dyn HirDatabase,
-    def: DefWithBodyId,
-) -> Result<Arc<[BorrowckResult]>, MirLowerError> {
+    def: InferBodyId,
+) -> Result<Box<[BorrowckResult]>, MirLowerError> {
     let _p = tracing::info_span!("borrowck_query").entered();
-    let mut res = vec![];
-    all_mir_bodies(db, def, |body| {
-        res.push(BorrowckResult {
-            mutability_of_locals: mutability_of_locals(db, &body),
-            moved_out_of_ref: moved_out_of_ref(db, &body),
-            partially_moved: partially_moved(db, &body),
-            borrow_regions: borrow_regions(db, &body),
-            mir_body: body,
-        });
-    })?;
-    Ok(res.into())
+    let module = def.module(db);
+    let interner = DbInterner::new_with(db, module.krate(db));
+    let env = db.trait_environment(def.expression_store_owner(db));
+    // This calculates opaques defining scope which is a bit costly therefore is put outside `all_mir_bodies()`.
+    let typing_mode = TypingMode::borrowck(interner, def.into());
+    let res = all_mir_bodies(
+        db,
+        def,
+        |body, owner| {
+            // FIXME(next-solver): Opaques.
+            let infcx = interner.infer_ctxt().build(typing_mode);
+            BorrowckResult {
+                owner,
+                mutability_of_locals: mutability_of_locals(&infcx, env, body),
+                moved_out_of_ref: moved_out_of_ref(&infcx, env, body),
+                partially_moved: partially_moved(&infcx, env, body),
+                borrow_regions: borrow_regions(db, body),
+            }
+        },
+        |(parent, parent_mir_body), (child, child_mir_body)| {
+            for (upvar, child_locals) in &child_mir_body.upvar_locals {
+                let Some(&parent_local) = parent_mir_body.binding_locals.get(*upvar) else {
+                    continue;
+                };
+                for (child_local, capture_place) in child_locals {
+                    if !capture_place
+                        .projections
+                        .iter()
+                        .any(|proj| matches!(proj.kind, HirProjectionKind::Deref))
+                    {
+                        let parent_mol = &mut parent.mutability_of_locals[parent_local];
+                        match (&*parent_mol, &child.mutability_of_locals[*child_local]) {
+                            (MutabilityReason::Mut { .. }, _) => {}
+                            (_, MutabilityReason::Mut { .. }) => {
+                                // FIXME: Fix the child spans.
+                                *parent_mol = MutabilityReason::Mut { spans: Vec::new() }
+                            }
+                            (MutabilityReason::Not, _) => {}
+                            (_, MutabilityReason::Not) => *parent_mol = MutabilityReason::Not,
+                            (MutabilityReason::Unused, MutabilityReason::Unused) => {}
+                        }
+                    }
+                }
+            }
+        },
+    )?;
+    Ok(res)
 }
 
-fn make_fetch_closure_field(
-    db: &dyn HirDatabase,
-) -> impl FnOnce(ClosureId, &Substitution, usize) -> Ty + '_ {
-    |c: ClosureId, subst: &Substitution, f: usize| {
-        let InternedClosure(def, _) = db.lookup_intern_closure(c.into());
-        let infer = db.infer(def);
-        let (captures, _) = infer.closure_info(&c);
-        let parent_subst = ClosureSubst(subst).parent_subst();
-        captures.get(f).expect("broken closure field").ty.clone().substitute(Interner, parent_subst)
-    }
-}
-
-fn moved_out_of_ref(db: &dyn HirDatabase, body: &MirBody) -> Vec<MovedOutOfRef> {
+fn moved_out_of_ref<'db>(
+    infcx: &InferCtxt<'db>,
+    env: ParamEnv<'db>,
+    body: &MirBody,
+) -> Vec<MovedOutOfRef> {
+    let db = infcx.interner.db;
     let mut result = vec![];
-    let mut for_operand = |op: &Operand, span: MirSpan| match op {
-        Operand::Copy(p) | Operand::Move(p) => {
-            let mut ty: Ty = body.locals[p.local].ty.clone();
+    let mut for_operand = |op: &Operand, span: MirSpan| match op.kind {
+        OperandKind::Copy(p) | OperandKind::Move(p) => {
+            let mut ty: Ty<'db> = body.locals[p.local].ty.as_ref();
             let mut is_dereference_of_ref = false;
             for proj in p.projection.lookup(&body.projection_store) {
                 if *proj == ProjectionElem::Deref && ty.as_reference().is_some() {
                     is_dereference_of_ref = true;
                 }
-                ty = proj.projected_ty(
-                    ty,
-                    db,
-                    make_fetch_closure_field(db),
-                    body.owner.module(db.upcast()).krate(),
-                );
+                ty = proj.projected_ty(infcx, env, ty, body.owner.module(db).krate(db));
             }
             if is_dereference_of_ref
-                && !ty.clone().is_copy(db, body.owner)
-                && !ty.data(Interner).flags.intersects(TypeFlags::HAS_ERROR)
+                && !infcx.type_is_copy_modulo_regions(env, ty)
+                && !ty.references_non_lt_error()
             {
-                result.push(MovedOutOfRef { span, ty });
+                result.push(MovedOutOfRef { span: op.span.unwrap_or(span), ty: ty.store() });
             }
         }
-        Operand::Constant(_) | Operand::Static(_) => (),
+        OperandKind::Constant { .. } | OperandKind::Static(_) | OperandKind::Allocation { .. } => {}
     };
     for (_, block) in body.basic_blocks.iter() {
-        db.unwind_if_cancelled();
+        db.unwind_if_revision_cancelled();
         for statement in &block.statements {
             match &statement.kind {
                 StatementKind::Assign(_, r) => match r {
@@ -212,29 +283,27 @@ fn moved_out_of_ref(db: &dyn HirDatabase, body: &MirBody) -> Vec<MovedOutOfRef> 
     result
 }
 
-fn partially_moved(db: &dyn HirDatabase, body: &MirBody) -> Vec<PartiallyMoved> {
+fn partially_moved<'db>(
+    infcx: &InferCtxt<'db>,
+    env: ParamEnv<'db>,
+    body: &MirBody,
+) -> Vec<PartiallyMoved> {
+    let db = infcx.interner.db;
     let mut result = vec![];
-    let mut for_operand = |op: &Operand, span: MirSpan| match op {
-        Operand::Copy(p) | Operand::Move(p) => {
-            let mut ty: Ty = body.locals[p.local].ty.clone();
+    let mut for_operand = |op: &Operand, span: MirSpan| match op.kind {
+        OperandKind::Copy(p) | OperandKind::Move(p) => {
+            let mut ty: Ty<'db> = body.locals[p.local].ty.as_ref();
             for proj in p.projection.lookup(&body.projection_store) {
-                ty = proj.projected_ty(
-                    ty,
-                    db,
-                    make_fetch_closure_field(db),
-                    body.owner.module(db.upcast()).krate(),
-                );
+                ty = proj.projected_ty(infcx, env, ty, body.owner.module(db).krate(db));
             }
-            if !ty.clone().is_copy(db, body.owner)
-                && !ty.data(Interner).flags.intersects(TypeFlags::HAS_ERROR)
-            {
-                result.push(PartiallyMoved { span, ty, local: p.local });
+            if !infcx.type_is_copy_modulo_regions(env, ty) && !ty.references_non_lt_error() {
+                result.push(PartiallyMoved { span, ty: ty.store(), local: p.local });
             }
         }
-        Operand::Constant(_) | Operand::Static(_) => (),
+        OperandKind::Constant { .. } | OperandKind::Static(_) | OperandKind::Allocation { .. } => {}
     };
     for (_, block) in body.basic_blocks.iter() {
-        db.unwind_if_cancelled();
+        db.unwind_if_revision_cancelled();
         for statement in &block.statements {
             match &statement.kind {
                 StatementKind::Assign(_, r) => match r {
@@ -305,7 +374,7 @@ fn partially_moved(db: &dyn HirDatabase, body: &MirBody) -> Vec<PartiallyMoved> 
 fn borrow_regions(db: &dyn HirDatabase, body: &MirBody) -> Vec<BorrowRegion> {
     let mut borrows = FxHashMap::default();
     for (_, block) in body.basic_blocks.iter() {
-        db.unwind_if_cancelled();
+        db.unwind_if_revision_cancelled();
         for statement in &block.statements {
             if let StatementKind::Assign(_, Rvalue::Ref(kind, p)) = &statement.kind {
                 borrows
@@ -352,9 +421,15 @@ enum ProjectionCase {
     Indirect,
 }
 
-fn place_case(db: &dyn HirDatabase, body: &MirBody, lvalue: &Place) -> ProjectionCase {
+fn place_case<'db>(
+    infcx: &InferCtxt<'db>,
+    env: ParamEnv<'db>,
+    body: &MirBody,
+    lvalue: &Place,
+) -> ProjectionCase {
+    let db = infcx.interner.db;
     let mut is_part_of = false;
-    let mut ty = body.locals[lvalue.local].ty.clone();
+    let mut ty = body.locals[lvalue.local].ty.as_ref();
     for proj in lvalue.projection.lookup(&body.projection_store).iter() {
         match proj {
             ProjectionElem::Deref if ty.as_adt().is_none() => return ProjectionCase::Indirect, // It's indirect in case of reference and raw
@@ -368,18 +443,9 @@ fn place_case(db: &dyn HirDatabase, body: &MirBody, lvalue: &Place) -> Projectio
             }
             ProjectionElem::OpaqueCast(_) => (),
         }
-        ty = proj.projected_ty(
-            ty,
-            db,
-            make_fetch_closure_field(db),
-            body.owner.module(db.upcast()).krate(),
-        );
+        ty = proj.projected_ty(infcx, env, ty, body.owner.module(db).krate(db));
     }
-    if is_part_of {
-        ProjectionCase::DirectPart
-    } else {
-        ProjectionCase::Direct
-    }
+    if is_part_of { ProjectionCase::DirectPart } else { ProjectionCase::Direct }
 }
 
 /// Returns a map from basic blocks to the set of locals that might be ever initialized before
@@ -422,7 +488,7 @@ fn ever_initialized_map(
             let Some(terminator) = &block.terminator else {
                 never!(
                     "Terminator should be none only in construction.\nThe body:\n{}",
-                    body.pretty_print(db)
+                    body.pretty_print(db, DisplayTarget::from_crate(db, body.owner.krate(db)))
                 );
                 return;
             };
@@ -473,7 +539,7 @@ fn ever_initialized_map(
         dfs(db, body, l, &mut stack, &mut result);
     }
     for l in body.locals.iter().map(|it| it.0) {
-        db.unwind_if_cancelled();
+        db.unwind_if_revision_cancelled();
         if !result[body.start_block].contains_idx(l) {
             result[body.start_block].insert(l, false);
             stack.clear();
@@ -500,15 +566,17 @@ fn record_usage(local: LocalId, result: &mut ArenaMap<LocalId, MutabilityReason>
 }
 
 fn record_usage_for_operand(arg: &Operand, result: &mut ArenaMap<LocalId, MutabilityReason>) {
-    if let Operand::Copy(p) | Operand::Move(p) = arg {
+    if let OperandKind::Copy(p) | OperandKind::Move(p) = arg.kind {
         record_usage(p.local, result);
     }
 }
 
-fn mutability_of_locals(
-    db: &dyn HirDatabase,
+fn mutability_of_locals<'db>(
+    infcx: &InferCtxt<'db>,
+    env: ParamEnv<'db>,
     body: &MirBody,
 ) -> ArenaMap<LocalId, MutabilityReason> {
+    let db = infcx.interner.db;
     let mut result: ArenaMap<LocalId, MutabilityReason> =
         body.locals.iter().map(|it| (it.0, MutabilityReason::Unused)).collect();
 
@@ -518,7 +586,7 @@ fn mutability_of_locals(
         for statement in &block.statements {
             match &statement.kind {
                 StatementKind::Assign(place, value) => {
-                    match place_case(db, body, place) {
+                    match place_case(infcx, env, body, place) {
                         ProjectionCase::Direct => {
                             if ever_init_map.get(place.local).copied().unwrap_or_default() {
                                 push_mut_span(place.local, statement.span, &mut result);
@@ -567,10 +635,9 @@ fn mutability_of_locals(
                         },
                         p,
                     ) = value
+                        && place_case(infcx, env, body, p) != ProjectionCase::Indirect
                     {
-                        if place_case(db, body, p) != ProjectionCase::Indirect {
-                            push_mut_span(p.local, statement.span, &mut result);
-                        }
+                        push_mut_span(p.local, statement.span, &mut result);
                     }
                 }
                 StatementKind::FakeRead(p) => {

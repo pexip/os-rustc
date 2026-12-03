@@ -2,8 +2,8 @@
 
 use std::fs;
 
+use crate::prelude::*;
 use cargo_test_support::paths;
-use cargo_test_support::prelude::*;
 use cargo_test_support::registry::Package;
 use cargo_test_support::str;
 use cargo_test_support::{basic_lib_manifest, basic_manifest, main_file, project};
@@ -577,7 +577,7 @@ Caused by:
   failed to load source for dependency `bar`
 
 Caused by:
-  Unable to update [ROOT]/foo/src/bar
+  unable to update [ROOT]/foo/src/bar
 
 Caused by:
   failed to read `[ROOT]/foo/src/bar/Cargo.toml`
@@ -1097,13 +1097,12 @@ fn invalid_base() {
         .with_stderr_data(
             "\
 [ERROR] invalid character `^` in path base name: `^^not-valid^^`, the first character must be a Unicode XID start character (most letters or `_`)
-
-
+       
+       
   --> Cargo.toml:10:23
    |
 10 |                 bar = { base = '^^not-valid^^', path = 'bar' }
    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |
 ",
         )
         .run();
@@ -1140,23 +1139,22 @@ fn invalid_path_with_base() {
     p.cargo("build")
         .masquerade_as_nightly_cargo(&["path-bases"])
         .with_status(101)
-        .with_stderr_data(
-            "\
+        .with_stderr_data(str![[r#"
 [ERROR] failed to get `bar` as a dependency of package `foo v0.5.0 ([ROOT]/foo)`
 
 Caused by:
   failed to load source for dependency `bar`
 
 Caused by:
-  Unable to update [ROOT]/foo/shared_proj/\"
+  unable to update [ROOT]/foo/shared_proj/"
 
 Caused by:
-  failed to read `[ROOT]/foo/shared_proj/\"/Cargo.toml`
+  failed to read `[ROOT]/foo/shared_proj/"/Cargo.toml`
 
 Caused by:
   [NOT_FOUND]
-",
-        )
+
+"#]])
         .run();
 }
 
@@ -1671,11 +1669,11 @@ fn invalid_path_dep_in_workspace_with_lockfile() {
     p.cargo("check")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[ERROR] no matching package found
-searched package name: `bar`
-perhaps you meant:      foo
+[ERROR] no matching package named `bar` found
 location searched: [ROOT]/foo/foo
 required by package `foo v0.5.0 ([ROOT]/foo/foo)`
+[HELP] packages with similar names: foo
+
 
 "#]])
         .run();
@@ -1763,7 +1761,7 @@ Caused by:
   failed to load source for dependency `c`
 
 Caused by:
-  Unable to update [ROOT]/foo/c
+  unable to update [ROOT]/foo/c
 
 Caused by:
   failed to read `[ROOT]/foo/c/Cargo.toml`
