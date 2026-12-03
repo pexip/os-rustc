@@ -21,22 +21,25 @@
 //! To learn the rationale behind this multi-layer index metadata loading,
 //! see [the documentation of the on-disk index cache](cache).
 use crate::core::dependency::{Artifact, DepKind};
-use crate::core::Dependency;
+use crate::core::{CliUnstable, Dependency};
 use crate::core::{PackageId, SourceId, Summary};
 use crate::sources::registry::{LoadResponse, RegistryData};
-use crate::util::interning::InternedString;
 use crate::util::IntoUrl;
-use crate::util::{internal, CargoResult, Filesystem, GlobalContext, OptVersionReq};
+use crate::util::interning::InternedString;
+use crate::util::{CargoResult, Filesystem, GlobalContext, OptVersionReq, internal};
 use cargo_util::registry::make_dep_path;
+use cargo_util_schemas::index::{IndexPackage, RegistryDependency};
 use cargo_util_schemas::manifest::RustVersion;
+use futures::channel::oneshot;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::str;
-use std::task::{ready, Poll};
 use tracing::info;
 
 mod cache;
@@ -74,7 +77,9 @@ pub struct RegistryIndex<'gctx> {
     /// hasn't been cached already, it uses [`RegistryData::load`] to access
     /// to JSON files from the index, and the creates the optimized on-disk
     /// summary cache.
-    summaries_cache: HashMap<InternedString, Summaries>,
+    summaries_cache: RefCell<HashMap<InternedString, Rc<Summaries>>>,
+    /// Requests that are currently running.
+    summaries_inflight: RefCell<HashMap<InternedString, Vec<oneshot::Sender<Rc<Summaries>>>>>,
     /// [`GlobalContext`] reference for convenience.
     gctx: &'gctx GlobalContext,
     /// Manager of on-disk caches.
@@ -108,7 +113,7 @@ struct Summaries {
 
     /// All known versions of a crate, keyed from their `Version` to the
     /// possibly parsed or unparsed version of the full summary.
-    versions: HashMap<Version, MaybeIndexSummary>,
+    versions: Vec<(Version, RefCell<MaybeIndexSummary>)>,
 }
 
 /// A lazily parsed [`IndexSummary`].
@@ -194,102 +199,41 @@ impl IndexSummary {
     }
 }
 
-/// A single line in the index representing a single version of a package.
-#[derive(Deserialize, Serialize)]
-pub struct IndexPackage<'a> {
-    /// Name of the package.
-    pub name: InternedString,
-    /// The version of this dependency.
-    pub vers: Version,
-    /// All kinds of direct dependencies of the package, including dev and
-    /// build dependencies.
-    #[serde(borrow)]
-    pub deps: Vec<RegistryDependency<'a>>,
-    /// Set of features defined for the package, i.e., `[features]` table.
-    #[serde(default)]
-    pub features: BTreeMap<InternedString, Vec<InternedString>>,
-    /// This field contains features with new, extended syntax. Specifically,
-    /// namespaced features (`dep:`) and weak dependencies (`pkg?/feat`).
-    ///
-    /// This is separated from `features` because versions older than 1.19
-    /// will fail to load due to not being able to parse the new syntax, even
-    /// with a `Cargo.lock` file.
-    pub features2: Option<BTreeMap<InternedString, Vec<InternedString>>>,
-    /// Checksum for verifying the integrity of the corresponding downloaded package.
-    pub cksum: String,
-    /// If `true`, Cargo will skip this version when resolving.
-    ///
-    /// This was added in 2014. Everything in the crates.io index has this set
-    /// now, so this probably doesn't need to be an option anymore.
-    pub yanked: Option<bool>,
-    /// Native library name this package links to.
-    ///
-    /// Added early 2018 (see <https://github.com/rust-lang/cargo/pull/4978>),
-    /// can be `None` if published before then.
-    pub links: Option<InternedString>,
-    /// Required version of rust
-    ///
-    /// Corresponds to `package.rust-version`.
-    ///
-    /// Added in 2023 (see <https://github.com/rust-lang/crates.io/pull/6267>),
-    /// can be `None` if published before then or if not set in the manifest.
-    pub rust_version: Option<RustVersion>,
-    /// The schema version for this entry.
-    ///
-    /// If this is None, it defaults to version `1`. Entries with unknown
-    /// versions are ignored.
-    ///
-    /// Version `2` schema adds the `features2` field.
-    ///
-    /// Version `3` schema adds `artifact`, `bindep_targes`, and `lib` for
-    /// artifact dependencies support.
-    ///
-    /// This provides a method to safely introduce changes to index entries
-    /// and allow older versions of cargo to ignore newer entries it doesn't
-    /// understand. This is honored as of 1.51, so unfortunately older
-    /// versions will ignore it, and potentially misinterpret version 2 and
-    /// newer entries.
-    ///
-    /// The intent is that versions older than 1.51 will work with a
-    /// pre-existing `Cargo.lock`, but they may not correctly process `cargo
-    /// update` or build a lock from scratch. In that case, cargo may
-    /// incorrectly select a new package that uses a new index schema. A
-    /// workaround is to downgrade any packages that are incompatible with the
-    /// `--precise` flag of `cargo update`.
-    pub v: Option<u32>,
-}
-
-impl IndexPackage<'_> {
-    fn to_summary(&self, source_id: SourceId) -> CargoResult<Summary> {
-        // ****CAUTION**** Please be extremely careful with returning errors, see
-        // `IndexSummary::parse` for details
-        let pkgid = PackageId::new(self.name.into(), self.vers.clone(), source_id);
-        let deps = self
-            .deps
-            .iter()
-            .map(|dep| dep.clone().into_dep(source_id))
-            .collect::<CargoResult<Vec<_>>>()?;
-        let mut features = self.features.clone();
-        if let Some(features2) = &self.features2 {
-            for (name, values) in features2 {
-                features.entry(*name).or_default().extend(values);
-            }
+fn index_package_to_summary(
+    pkg: &IndexPackage<'_>,
+    source_id: SourceId,
+    cli_unstable: &CliUnstable,
+) -> CargoResult<Summary> {
+    // ****CAUTION**** Please be extremely careful with returning errors, see
+    // `IndexSummary::parse` for details
+    let pkgid = PackageId::new(pkg.name.as_ref().into(), pkg.vers.clone(), source_id);
+    let deps = pkg
+        .deps
+        .iter()
+        .map(|dep| registry_dependency_into_dep(dep.clone(), source_id, cli_unstable))
+        .collect::<CargoResult<Vec<_>>>()?;
+    let mut features = pkg.features.clone();
+    if let Some(features2) = pkg.features2.clone() {
+        for (name, values) in features2 {
+            features.entry(name).or_default().extend(values);
         }
-        let mut summary = Summary::new(
-            pkgid,
-            deps,
-            &features,
-            self.links,
-            self.rust_version.clone(),
-        )?;
-        summary.set_checksum(self.cksum.clone());
-        Ok(summary)
     }
+    let features = features
+        .into_iter()
+        .map(|(name, values)| (name.into(), values.into_iter().map(|v| v.into()).collect()))
+        .collect::<BTreeMap<_, _>>();
+    let links: Option<InternedString> = pkg.links.as_ref().map(|l| l.as_ref().into());
+    let mut summary = Summary::new(pkgid, deps, &features, links, pkg.rust_version.clone())?;
+    summary.set_checksum(pkg.cksum.clone());
+    if let Some(pubtime) = pkg.pubtime {
+        summary.set_pubtime(pubtime);
+    }
+    Ok(summary)
 }
 
 #[derive(Deserialize, Serialize)]
-struct IndexPackageMinimum {
-    name: InternedString,
+struct IndexPackageMinimum<'a> {
+    name: Cow<'a, str>,
     vers: Version,
 }
 
@@ -303,47 +247,6 @@ struct IndexPackageV {
     v: Option<u32>,
 }
 
-/// A dependency as encoded in the [`IndexPackage`] index JSON.
-#[derive(Deserialize, Serialize, Clone)]
-pub struct RegistryDependency<'a> {
-    /// Name of the dependency. If the dependency is renamed, the original
-    /// would be stored in [`RegistryDependency::package`].
-    pub name: InternedString,
-    /// The SemVer requirement for this dependency.
-    #[serde(borrow)]
-    pub req: Cow<'a, str>,
-    /// Set of features enabled for this dependency.
-    #[serde(default)]
-    pub features: Vec<InternedString>,
-    /// Whether or not this is an optional dependency.
-    #[serde(default)]
-    pub optional: bool,
-    /// Whether or not default features are enabled.
-    #[serde(default = "default_true")]
-    pub default_features: bool,
-    /// The target platform for this dependency.
-    pub target: Option<Cow<'a, str>>,
-    /// The dependency kind. "dev", "build", and "normal".
-    pub kind: Option<Cow<'a, str>>,
-    // The URL of the index of the registry where this dependency is from.
-    // `None` if it is from the same index.
-    pub registry: Option<Cow<'a, str>>,
-    /// The original name if the dependency is renamed.
-    pub package: Option<InternedString>,
-    /// Whether or not this is a public dependency. Unstable. See [RFC 1977].
-    ///
-    /// [RFC 1977]: https://rust-lang.github.io/rfcs/1977-public-private-dependencies.html
-    pub public: Option<bool>,
-    pub artifact: Option<Vec<Cow<'a, str>>>,
-    pub bindep_target: Option<Cow<'a, str>>,
-    #[serde(default)]
-    pub lib: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
 impl<'gctx> RegistryIndex<'gctx> {
     /// Creates an empty registry index at `path`.
     pub fn new(
@@ -354,7 +257,8 @@ impl<'gctx> RegistryIndex<'gctx> {
         RegistryIndex {
             source_id,
             path: path.clone(),
-            summaries_cache: HashMap::new(),
+            summaries_cache: RefCell::new(HashMap::new()),
+            summaries_inflight: RefCell::new(HashMap::new()),
             gctx,
             cache_manager: CacheManager::new(path.join(".cache"), gctx),
         }
@@ -363,15 +267,16 @@ impl<'gctx> RegistryIndex<'gctx> {
     /// Returns the hash listed for a specified `PackageId`. Primarily for
     /// checking the integrity of a downloaded package matching the checksum in
     /// the index file, aka [`IndexSummary`].
-    pub fn hash(&mut self, pkg: PackageId, load: &mut dyn RegistryData) -> Poll<CargoResult<&str>> {
+    pub async fn hash(&self, pkg: PackageId, load: &dyn RegistryData) -> CargoResult<String> {
         let req = OptVersionReq::lock_to_exact(pkg.version());
-        let summary = self.summaries(pkg.name(), &req, load)?;
-        let summary = ready!(summary).next();
-        Poll::Ready(Ok(summary
+        let mut summary = self.summaries(pkg.name(), &req, load).await?;
+        Ok(summary
+            .next()
             .ok_or_else(|| internal(format!("no hash listed for {}", pkg)))?
             .as_summary()
             .checksum()
-            .ok_or_else(|| internal(format!("no hash listed for {}", pkg)))?))
+            .map(|checksum| checksum.to_string())
+            .ok_or_else(|| internal(format!("no hash listed for {}", pkg)))?)
     }
 
     /// Load a list of summaries for `name` package in this registry which
@@ -385,21 +290,17 @@ impl<'gctx> RegistryIndex<'gctx> {
     ///
     /// Internally there's quite a few layer of caching to amortize this cost
     /// though since this method is called quite a lot on null builds in Cargo.
-    fn summaries<'a, 'b>(
-        &'a mut self,
+    async fn summaries<'a, 'b>(
+        &'a self,
         name: InternedString,
         req: &'b OptVersionReq,
-        load: &mut dyn RegistryData,
-    ) -> Poll<CargoResult<impl Iterator<Item = &'a IndexSummary> + 'b>>
+        load: &dyn RegistryData,
+    ) -> CargoResult<impl Iterator<Item = IndexSummary> + 'b>
     where
         'a: 'b,
     {
-        let bindeps = self.gctx.cli_unstable().bindeps;
-
-        let source_id = self.source_id;
-
         // First up parse what summaries we have available.
-        let summaries = ready!(self.load_summaries(name, load)?);
+        let summaries = self.load_summaries(name, load).await?;
 
         // Iterate over our summaries, extract all relevant ones which match our
         // version requirement, and then parse all corresponding rows in the
@@ -407,20 +308,45 @@ impl<'gctx> RegistryIndex<'gctx> {
         // entry in a lock file on every build, so we want to absolutely
         // minimize the amount of work being done here and parse as little as
         // necessary.
-        let raw_data = &summaries.raw_data;
-        Poll::Ready(Ok(summaries
-            .versions
-            .iter_mut()
-            .filter_map(move |(k, v)| if req.matches(k) { Some(v) } else { None })
-            .filter_map(move |maybe| {
-                match maybe.parse(raw_data, source_id, bindeps) {
-                    Ok(sum) => Some(sum),
-                    Err(e) => {
-                        info!("failed to parse `{}` registry package: {}", name, e);
-                        None
+
+        struct I<'a> {
+            name: InternedString,
+            index: &'a RegistryIndex<'a>,
+            req: &'a OptVersionReq,
+            summaries: Rc<Summaries>,
+            i: usize,
+        }
+
+        impl<'a> Iterator for I<'a> {
+            type Item = IndexSummary;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                while let Some((v, summary)) = self.summaries.versions.get(self.i) {
+                    self.i += 1;
+                    if self.req.matches(v) {
+                        match summary.borrow_mut().parse(
+                            &self.summaries.raw_data,
+                            self.index.source_id,
+                            self.index.gctx.cli_unstable(),
+                        ) {
+                            Ok(summary) => return Some(summary.clone()),
+                            Err(e) => {
+                                info!("failed to parse `{}` registry package: {}", self.name, e);
+                            }
+                        }
                     }
                 }
-            })))
+                None
+            }
+        }
+
+        Ok(I {
+            name,
+            index: self,
+            req,
+            summaries,
+            i: 0,
+        })
     }
 
     /// Actually parses what summaries we have available.
@@ -438,52 +364,87 @@ impl<'gctx> RegistryIndex<'gctx> {
     /// In effect, this is intended to be a quite cheap operation.
     ///
     /// [`RemoteRegistry`]: super::remote::RemoteRegistry
-    fn load_summaries(
-        &mut self,
+    async fn load_summaries(
+        &self,
         name: InternedString,
-        load: &mut dyn RegistryData,
-    ) -> Poll<CargoResult<&mut Summaries>> {
+        load: &dyn RegistryData,
+    ) -> CargoResult<Rc<Summaries>> {
         // If we've previously loaded what versions are present for `name`, just
         // return that since our in-memory cache should still be valid.
-        if self.summaries_cache.contains_key(&name) {
-            return Poll::Ready(Ok(self.summaries_cache.get_mut(&name).unwrap()));
+        if let Some(summaries) = self.summaries_cache.borrow().get(&name) {
+            return Ok(summaries.clone());
         }
 
+        // Check if this request has already started. If so, return a oneshot that hands out the same data.
+        let rx = {
+            let mut pending = self.summaries_inflight.borrow_mut();
+            if let Some(waiters) = pending.get_mut(&name) {
+                let (tx, rx) = oneshot::channel();
+                waiters.push(tx);
+                Some(rx)
+            } else {
+                // We'll be the one to do the work. When we're done, we'll let all the pending queries know.
+                pending.insert(name, Vec::new());
+                None
+            }
+        };
+        if let Some(rx) = rx {
+            return Ok(rx.await?);
+        }
+
+        let summaries = self.load_summaries_uncached(name, load).await;
+        let pending = self.summaries_inflight.borrow_mut().remove(&name).unwrap();
+        if let Ok(summaries) = &summaries {
+            // Insert into the cache
+            self.summaries_cache
+                .borrow_mut()
+                .insert(name, summaries.clone());
+
+            // Send the value to all waiting futures.
+            for entry in pending {
+                let _ = entry.send(summaries.clone());
+            }
+        };
+        summaries
+    }
+
+    async fn load_summaries_uncached(
+        &self,
+        name: InternedString,
+        load: &dyn RegistryData,
+    ) -> CargoResult<Rc<Summaries>> {
         // Prepare the `RegistryData` which will lazily initialize internal data
         // structures.
         load.prepare()?;
 
         let root = load.assert_index_locked(&self.path);
-        let summaries = ready!(Summaries::parse(
+        let summaries = Summaries::parse(
             root,
             &name,
             self.source_id,
             load,
-            self.gctx.cli_unstable().bindeps,
+            self.gctx.cli_unstable(),
             &self.cache_manager,
-        ))?
+        )
+        .await?
         .unwrap_or_default();
-        self.summaries_cache.insert(name, summaries);
-        Poll::Ready(Ok(self.summaries_cache.get_mut(&name).unwrap()))
+        Ok(Rc::new(summaries))
     }
 
     /// Clears the in-memory summaries cache.
-    pub fn clear_summaries_cache(&mut self) {
-        self.summaries_cache.clear();
+    pub fn clear_summaries_cache(&self) {
+        self.summaries_cache.borrow_mut().clear();
     }
 
-    /// Attempts to find the packages that match a `name` and a version `req`.
-    ///
-    /// This is primarily used by [`Source::query`](super::Source).
-    pub fn query_inner(
-        &mut self,
+    pub async fn query_inner(
+        &self,
         name: InternedString,
         req: &OptVersionReq,
-        load: &mut dyn RegistryData,
+        load: &dyn RegistryData,
         f: &mut dyn FnMut(IndexSummary),
-    ) -> Poll<CargoResult<()>> {
-        if self.gctx.offline() {
-            // This should only return `Poll::Ready(Ok(()))` if there is at least 1 match.
+    ) -> CargoResult<()> {
+        if !self.gctx.network_allowed() {
+            // This should only return `Ok(())` if there is at least 1 match.
             //
             // If there are 0 matches it should fall through and try again with online.
             // This is necessary for dependencies that are not used (such as
@@ -500,27 +461,29 @@ impl<'gctx> RegistryIndex<'gctx> {
                     f(s);
                 }
             };
-            ready!(self.query_inner_with_online(name, req, load, callback, false)?);
+            self.query_inner_with_online(name, req, load, callback, false)
+                .await?;
             if called {
-                return Poll::Ready(Ok(()));
+                return Ok(());
             }
         }
-        self.query_inner_with_online(name, req, load, f, true)
+        self.query_inner_with_online(name, req, load, f, true).await
     }
 
     /// Inner implementation of [`Self::query_inner`]. Returns the number of
     /// summaries we've got.
     ///
     /// The `online` controls whether Cargo can access the network when needed.
-    fn query_inner_with_online(
-        &mut self,
+    async fn query_inner_with_online(
+        &self,
         name: InternedString,
         req: &OptVersionReq,
-        load: &mut dyn RegistryData,
+        load: &dyn RegistryData,
         f: &mut dyn FnMut(IndexSummary),
         online: bool,
-    ) -> Poll<CargoResult<()>> {
-        ready!(self.summaries(name, &req, load))?
+    ) -> CargoResult<()> {
+        self.summaries(name, &req, load)
+            .await?
             // First filter summaries for `--offline`. If we're online then
             // everything is a candidate, otherwise if we're offline we're only
             // going to consider candidates which are actually present on disk.
@@ -539,18 +502,17 @@ impl<'gctx> RegistryIndex<'gctx> {
                 }
             })
             .for_each(f);
-        Poll::Ready(Ok(()))
+        Ok(())
     }
 
     /// Looks into the summaries to check if a package has been yanked.
-    pub fn is_yanked(
-        &mut self,
-        pkg: PackageId,
-        load: &mut dyn RegistryData,
-    ) -> Poll<CargoResult<bool>> {
+    pub async fn is_yanked(&self, pkg: PackageId, load: &dyn RegistryData) -> CargoResult<bool> {
         let req = OptVersionReq::lock_to_exact(pkg.version());
-        let found = ready!(self.summaries(pkg.name(), &req, load))?.any(|s| s.is_yanked());
-        Poll::Ready(Ok(found))
+        let found = self
+            .summaries(pkg.name(), &req, load)
+            .await?
+            .any(|s| s.is_yanked());
+        Ok(found)
     }
 }
 
@@ -574,43 +536,50 @@ impl Summaries {
     /// * `load` --- the actual index implementation which may be very slow to
     ///   call. We avoid this if we can.
     /// * `bindeps` --- whether the `-Zbindeps` unstable flag is enabled
-    pub fn parse(
+    pub async fn parse(
         root: &Path,
         name: &str,
         source_id: SourceId,
-        load: &mut dyn RegistryData,
-        bindeps: bool,
+        load: &dyn RegistryData,
+        cli_unstable: &CliUnstable,
         cache_manager: &CacheManager<'_>,
-    ) -> Poll<CargoResult<Option<Summaries>>> {
+    ) -> CargoResult<Option<Summaries>> {
         // This is the file we're loading from cache or the index data.
         // See module comment in `registry/mod.rs` for why this is structured the way it is.
-        let name = &name.to_lowercase();
-        let relative = make_dep_path(&name, false);
+        let lowered_name = &name.to_lowercase();
+        let relative = make_dep_path(&lowered_name, false);
 
         let mut cached_summaries = None;
         let mut index_version = None;
-        if let Some(contents) = cache_manager.get(name) {
+        if let Some(contents) = cache_manager.get(lowered_name) {
             match Summaries::parse_cache(contents) {
                 Ok((s, v)) => {
                     cached_summaries = Some(s);
                     index_version = Some(v);
                 }
                 Err(e) => {
-                    tracing::debug!("failed to parse {name:?} cache: {e}");
+                    tracing::debug!("failed to parse {lowered_name:?} cache: {e}");
                 }
             }
         }
 
-        let response = ready!(load.load(root, relative.as_ref(), index_version.as_deref())?);
+        let response = load
+            .load(root, relative.as_ref(), index_version.as_deref())
+            .await?;
 
         match response {
             LoadResponse::CacheValid => {
                 tracing::debug!("fast path for registry cache of {:?}", relative);
-                return Poll::Ready(Ok(cached_summaries));
+                if cached_summaries.is_none() {
+                    return Err(anyhow::anyhow!(
+                        "registry said cache valid when no cache exists"
+                    ));
+                }
+                return Ok(cached_summaries);
             }
             LoadResponse::NotFound => {
-                cache_manager.invalidate(name);
-                return Poll::Ready(Ok(None));
+                cache_manager.invalidate(lowered_name);
+                return Ok(None);
             }
             LoadResponse::Data {
                 raw_data,
@@ -629,7 +598,7 @@ impl Summaries {
                     // allow future cargo implementations to break the
                     // interpretation of each line here and older cargo will simply
                     // ignore the new lines.
-                    let summary = match IndexSummary::parse(line, source_id, bindeps) {
+                    let summary = match IndexSummary::parse(line, source_id, cli_unstable) {
                         Ok(summary) => summary,
                         Err(e) => {
                             // This should only happen when there is an index
@@ -650,7 +619,7 @@ impl Summaries {
                     };
                     let version = summary.package_id().version().clone();
                     cache.versions.push((version.clone(), line));
-                    ret.versions.insert(version, summary.into());
+                    ret.versions.push((version, RefCell::new(summary.into())));
                 }
                 if let Some(index_version) = index_version {
                     tracing::trace!("caching index_version {}", index_version);
@@ -658,7 +627,7 @@ impl Summaries {
                     // Once we have our `cache_bytes` which represents the `Summaries` we're
                     // about to return, write that back out to disk so future Cargo
                     // invocations can use it.
-                    cache_manager.put(name, &cache_bytes);
+                    cache_manager.put(lowered_name, &cache_bytes);
 
                     // If we've got debug assertions enabled read back in the cached values
                     // and assert they match the expected result.
@@ -673,7 +642,7 @@ impl Summaries {
                         assert_eq!(readback.versions, cache.versions, "versions mismatch");
                     }
                 }
-                Poll::Ready(Ok(Some(ret)))
+                Ok(Some(ret))
             }
         }
     }
@@ -682,12 +651,14 @@ impl Summaries {
     /// represents information previously cached by Cargo.
     pub fn parse_cache(contents: Vec<u8>) -> CargoResult<(Summaries, InternedString)> {
         let cache = SummariesCache::parse(&contents)?;
-        let index_version = InternedString::new(cache.index_version);
+        let index_version = cache.index_version.into();
         let mut ret = Summaries::default();
         for (version, summary) in cache.versions {
             let (start, end) = subslice_bounds(&contents, summary);
-            ret.versions
-                .insert(version, MaybeIndexSummary::Unparsed { start, end });
+            ret.versions.push((
+                version,
+                RefCell::new(MaybeIndexSummary::Unparsed { start, end }),
+            ));
         }
         ret.raw_data = contents;
         return Ok((ret, index_version));
@@ -716,13 +687,13 @@ impl MaybeIndexSummary {
         &mut self,
         raw_data: &[u8],
         source_id: SourceId,
-        bindeps: bool,
+        cli_unstable: &CliUnstable,
     ) -> CargoResult<&IndexSummary> {
         let (start, end) = match self {
             MaybeIndexSummary::Unparsed { start, end } => (*start, *end),
             MaybeIndexSummary::Parsed(summary) => return Ok(summary),
         };
-        let summary = IndexSummary::parse(&raw_data[start..end], source_id, bindeps)?;
+        let summary = IndexSummary::parse(&raw_data[start..end], source_id, cli_unstable)?;
         *self = MaybeIndexSummary::Parsed(summary);
         match self {
             MaybeIndexSummary::Unparsed { .. } => unreachable!(),
@@ -743,7 +714,11 @@ impl IndexSummary {
     ///
     /// The `line` provided is expected to be valid JSON. It is supposed to be
     /// a [`IndexPackage`].
-    fn parse(line: &[u8], source_id: SourceId, bindeps: bool) -> CargoResult<IndexSummary> {
+    fn parse(
+        line: &[u8],
+        source_id: SourceId,
+        cli_unstable: &CliUnstable,
+    ) -> CargoResult<IndexSummary> {
         // ****CAUTION**** Please be extremely careful with returning errors
         // from this function. Entries that error are not included in the
         // index cache, and can cause cargo to get confused when switching
@@ -752,14 +727,14 @@ impl IndexSummary {
         // values carefully when making changes here.
         let index_summary = (|| {
             let index = serde_json::from_slice::<IndexPackage<'_>>(line)?;
-            let summary = index.to_summary(source_id)?;
+            let summary = index_package_to_summary(&index, source_id, cli_unstable)?;
             Ok((index, summary))
         })();
         let (index, summary, valid) = match index_summary {
             Ok((index, summary)) => (index, summary, true),
             Err(err) => {
                 let Ok(IndexPackageMinimum { name, vers }) =
-                    serde_json::from_slice::<IndexPackageMinimum>(line)
+                    serde_json::from_slice::<IndexPackageMinimum<'_>>(line)
                 else {
                     // If we can't recover, prefer the original error
                     return Err(err);
@@ -782,15 +757,16 @@ impl IndexSummary {
                     cksum: Default::default(),
                     yanked: Default::default(),
                     links: Default::default(),
+                    pubtime: Default::default(),
                 };
-                let summary = index.to_summary(source_id)?;
+                let summary = index_package_to_summary(&index, source_id, cli_unstable)?;
                 (index, summary, false)
             }
         };
         let v = index.v.unwrap_or(1);
         tracing::trace!("json parsed registry {}/{}", index.name, index.vers);
 
-        let v_max = if bindeps {
+        let v_max = if cli_unstable.bindeps {
             INDEX_V_MAX + 1
         } else {
             INDEX_V_MAX
@@ -808,76 +784,84 @@ impl IndexSummary {
     }
 }
 
-impl<'a> RegistryDependency<'a> {
-    /// Converts an encoded dependency in the registry to a cargo dependency
-    pub fn into_dep(self, default: SourceId) -> CargoResult<Dependency> {
-        let RegistryDependency {
-            name,
-            req,
-            mut features,
-            optional,
-            default_features,
-            target,
-            kind,
-            registry,
-            package,
-            public,
-            artifact,
-            bindep_target,
-            lib,
-        } = self;
+/// Converts an encoded dependency in the registry to a cargo dependency
+fn registry_dependency_into_dep(
+    dep: RegistryDependency<'_>,
+    default: SourceId,
+    cli_unstable: &CliUnstable,
+) -> CargoResult<Dependency> {
+    let RegistryDependency {
+        name,
+        req,
+        mut features,
+        optional,
+        default_features,
+        target,
+        kind,
+        registry,
+        package,
+        public,
+        artifact,
+        bindep_target,
+        lib,
+    } = dep;
 
-        let id = if let Some(registry) = &registry {
-            SourceId::for_registry(&registry.into_url()?)?
-        } else {
-            default
-        };
+    let id = if let Some(registry) = &registry {
+        SourceId::for_registry(&registry.into_url()?)?
+    } else {
+        default
+    };
 
-        let mut dep = Dependency::parse(package.unwrap_or(name), Some(&req), id)?;
-        if package.is_some() {
-            dep.set_explicit_name_in_toml(name);
-        }
-        let kind = match kind.as_deref().unwrap_or("") {
-            "dev" => DepKind::Development,
-            "build" => DepKind::Build,
-            _ => DepKind::Normal,
-        };
-
-        let platform = match target {
-            Some(target) => Some(target.parse()?),
-            None => None,
-        };
-
-        // All dependencies are private by default
-        let public = public.unwrap_or(false);
-
-        // Unfortunately older versions of cargo and/or the registry ended up
-        // publishing lots of entries where the features array contained the
-        // empty feature, "", inside. This confuses the resolution process much
-        // later on and these features aren't actually valid, so filter them all
-        // out here.
-        features.retain(|s| !s.is_empty());
-
-        // In index, "registry" is null if it is from the same index.
-        // In Cargo.toml, "registry" is None if it is from the default
-        if !id.is_crates_io() {
-            dep.set_registry_id(id);
-        }
-
-        if let Some(artifacts) = artifact {
-            let artifact = Artifact::parse(&artifacts, lib, bindep_target.as_deref())?;
-            dep.set_artifact(artifact);
-        }
-
-        dep.set_optional(optional)
-            .set_default_features(default_features)
-            .set_features(features)
-            .set_platform(platform)
-            .set_kind(kind)
-            .set_public(public);
-
-        Ok(dep)
+    let interned_name = InternedString::new(package.as_ref().unwrap_or(&name));
+    let mut dep = Dependency::parse(interned_name, Some(&req), id)?;
+    if package.is_some() {
+        dep.set_explicit_name_in_toml(name);
     }
+    let kind = match kind.as_deref().unwrap_or("") {
+        "dev" => DepKind::Development,
+        "build" => DepKind::Build,
+        _ => DepKind::Normal,
+    };
+
+    let platform = match target {
+        Some(target) => Some(target.parse()?),
+        None => None,
+    };
+
+    // All dependencies are private by default
+    let public = public.unwrap_or(false);
+
+    // Unfortunately older versions of cargo and/or the registry ended up
+    // publishing lots of entries where the features array contained the
+    // empty feature, "", inside. This confuses the resolution process much
+    // later on and these features aren't actually valid, so filter them all
+    // out here.
+    features.retain(|s| !s.is_empty());
+
+    // In index, "registry" is null if it is from the same index.
+    // In Cargo.toml, "registry" is None if it is from the default
+    if !id.is_crates_io() {
+        dep.set_registry_id(id);
+    }
+
+    if let Some(artifacts) = artifact {
+        let artifact = Artifact::parse(
+            &artifacts,
+            lib,
+            bindep_target.as_deref(),
+            cli_unstable.json_target_spec,
+        )?;
+        dep.set_artifact(artifact);
+    }
+
+    dep.set_optional(optional)
+        .set_default_features(default_features)
+        .set_features(features)
+        .set_platform(platform)
+        .set_kind(kind)
+        .set_public(public);
+
+    Ok(dep)
 }
 
 /// Like [`slice::split`] but is optimized by [`memchr`].
@@ -904,37 +888,4 @@ fn split(haystack: &[u8], needle: u8) -> impl Iterator<Item = &[u8]> {
     }
 
     Split { haystack, needle }
-}
-
-#[test]
-fn escaped_char_in_index_json_blob() {
-    let _: IndexPackage<'_> = serde_json::from_str(
-        r#"{"name":"a","vers":"0.0.1","deps":[],"cksum":"bae3","features":{}}"#,
-    )
-    .unwrap();
-    let _: IndexPackage<'_> = serde_json::from_str(
-        r#"{"name":"a","vers":"0.0.1","deps":[],"cksum":"bae3","features":{"test":["k","q"]},"links":"a-sys"}"#
-    ).unwrap();
-
-    // Now we add escaped cher all the places they can go
-    // these are not valid, but it should error later than json parsing
-    let _: IndexPackage<'_> = serde_json::from_str(
-        r#"{
-        "name":"This name has a escaped cher in it \n\t\" ",
-        "vers":"0.0.1",
-        "deps":[{
-            "name": " \n\t\" ",
-            "req": " \n\t\" ",
-            "features": [" \n\t\" "],
-            "optional": true,
-            "default_features": true,
-            "target": " \n\t\" ",
-            "kind": " \n\t\" ",
-            "registry": " \n\t\" "
-        }],
-        "cksum":"bae3",
-        "features":{"test \n\t\" ":["k \n\t\" ","q \n\t\" "]},
-        "links":" \n\t\" "}"#,
-    )
-    .unwrap();
 }

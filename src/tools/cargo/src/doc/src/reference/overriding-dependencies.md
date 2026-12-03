@@ -165,7 +165,7 @@ uuid = { git = 'https://github.com/uuid-rs/uuid.git' }
 ```
 
 Remember that `[patch]` is applicable *transitively* but can only be defined at
-the *top level* so we consumers of `my-library` have to repeat the `[patch]` section
+the *top level* so the consumers of `my-library` have to repeat the `[patch]` section
 if necessary. Here, though, the new `uuid` crate applies to *both* our dependency on
 `uuid` and the `my-library -> uuid` dependency. The `uuid` crate will be resolved to
 one version for this entire crate graph, 1.0.1, and it'll be pulled from the git
@@ -345,7 +345,7 @@ that they cannot change the structure of the dependency graph. When a
 path replacement is used then the previous set of dependencies
 must all match exactly to the new `Cargo.toml` specification. For example this
 means that path overrides cannot be used to test out adding a dependency to a
-crate, instead `[patch]` must be used in that situation. As a result usage of a
+crate. Instead, `[patch]` must be used in that situation. As a result, usage of a
 path override is typically isolated to quick bug fixes rather than larger
 changes.
 

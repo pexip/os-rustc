@@ -1,47 +1,89 @@
 use rustc_errors::codes::*;
-use rustc_errors::{Diag, LintDiagnostic};
-use rustc_macros::{Diagnostic, LintDiagnostic, Subdiagnostic};
+use rustc_errors::{
+    Applicability, Diag, DiagCtxtHandle, DiagSymbolList, Diagnostic, EmissionGuarantee, Level,
+    Subdiagnostic, msg,
+};
+use rustc_macros::{Diagnostic, Subdiagnostic};
 use rustc_middle::mir::AssertKind;
 use rustc_middle::ty::TyCtxt;
 use rustc_session::lint::{self, Lint};
-use rustc_span::Span;
 use rustc_span::def_id::DefId;
+use rustc_span::{Ident, Span, Symbol};
 
-use crate::fluent_generated as fluent;
+#[derive(Diagnostic)]
+#[diag("function cannot return without recursing")]
+#[help("a `loop` may express intention better if this is on purpose")]
+pub(crate) struct UnconditionalRecursion {
+    #[label("cannot return without recursing")]
+    pub(crate) span: Span,
+    #[label("recursive call site")]
+    pub(crate) call_sites: Vec<Span>,
+}
 
-#[derive(LintDiagnostic)]
+#[derive(Diagnostic)]
+#[diag("`{$callee}` is incompatible with `#[rustc_force_inline]`")]
+#[note("incompatible due to: {$reason}")]
+pub(crate) struct InvalidForceInline {
+    #[primary_span]
+    pub attr_span: Span,
+    #[label("`{$callee}` defined here")]
+    pub callee_span: Span,
+    pub callee: String,
+    pub reason: &'static str,
+}
+
+#[derive(Diagnostic)]
 pub(crate) enum ConstMutate {
-    #[diag(mir_transform_const_modify)]
-    #[note]
+    #[diag("attempting to modify a `const` item")]
+    #[note(
+        "each usage of a `const` item creates a new temporary; the original `const` item will not be modified"
+    )]
     Modify {
-        #[note(mir_transform_const_defined_here)]
+        #[note("`const` item defined here")]
         konst: Span,
     },
-    #[diag(mir_transform_const_mut_borrow)]
-    #[note]
-    #[note(mir_transform_note2)]
+    #[diag("taking a mutable reference to a `const` item")]
+    #[note("each usage of a `const` item creates a new temporary")]
+    #[note("the mutable reference will refer to this temporary, not the original `const` item")]
     MutBorrow {
-        #[note(mir_transform_note3)]
+        #[note("mutable reference created due to call to this method")]
         method_call: Option<Span>,
-        #[note(mir_transform_const_defined_here)]
+        #[note("`const` item defined here")]
         konst: Span,
     },
 }
 
 #[derive(Diagnostic)]
-#[diag(mir_transform_unaligned_packed_ref, code = E0793)]
-#[note]
-#[note(mir_transform_note_ub)]
-#[help]
+#[diag("reference to field of packed {$ty_descr} is unaligned", code = E0793)]
+#[note(
+    "this {$ty_descr} is {$align ->
+        [one] {\"\"}
+        *[other] {\"at most \"}
+    }{$align}-byte aligned, but the type of this field may require higher alignment"
+)]
+#[note(
+    "creating a misaligned reference is undefined behavior (even if that reference is never dereferenced)"
+)]
+#[help(
+    "copy the field contents to a local variable, or replace the reference with a raw pointer and use `read_unaligned`/`write_unaligned` (loads and stores via `*p` must be properly aligned even when using raw pointers)"
+)]
 pub(crate) struct UnalignedPackedRef {
     #[primary_span]
     pub span: Span,
+    pub ty_descr: &'static str,
+    pub align: u64,
 }
 
 #[derive(Diagnostic)]
-#[diag(mir_transform_unknown_pass_name)]
+#[diag("MIR pass `{$name}` is unknown and will be ignored")]
 pub(crate) struct UnknownPassName<'a> {
     pub(crate) name: &'a str,
+}
+
+#[derive(Diagnostic)]
+#[diag("valid MIR pass names are: {$valid_passes}")]
+pub(crate) struct ValidPassNames<'a> {
+    pub(crate) valid_passes: DiagSymbolList<&'a str>,
 }
 
 pub(crate) struct AssertLint<P> {
@@ -55,17 +97,22 @@ pub(crate) enum AssertLintKind {
     UnconditionalPanic,
 }
 
-impl<'a, P: std::fmt::Debug> LintDiagnostic<'a, ()> for AssertLint<P> {
-    fn decorate_lint<'b>(self, diag: &'b mut Diag<'a, ()>) {
-        diag.primary_message(match self.lint_kind {
-            AssertLintKind::ArithmeticOverflow => fluent::mir_transform_arithmetic_overflow,
-            AssertLintKind::UnconditionalPanic => fluent::mir_transform_operation_will_panic,
-        });
-        let label = self.assert_kind.diagnostic_message();
-        self.assert_kind.add_args(&mut |name, value| {
-            diag.arg(name, value);
-        });
-        diag.span_label(self.span, label);
+impl<'a, P: std::fmt::Debug> Diagnostic<'a, ()> for AssertLint<P> {
+    fn into_diag(self, dcx: DiagCtxtHandle<'a>, level: Level) -> Diag<'a, ()> {
+        let mut diag = Diag::new(
+            dcx,
+            level,
+            match self.lint_kind {
+                AssertLintKind::ArithmeticOverflow => {
+                    msg!("this arithmetic operation will overflow")
+                }
+                AssertLintKind::UnconditionalPanic => {
+                    msg!("this operation will panic at runtime")
+                }
+            },
+        );
+        diag.span_label(self.span, self.assert_kind.to_string());
+        diag
     }
 }
 
@@ -78,29 +125,186 @@ impl AssertLintKind {
     }
 }
 
-#[derive(LintDiagnostic)]
-#[diag(mir_transform_ffi_unwind_call)]
+#[derive(Diagnostic)]
+#[diag("call to inline assembly that may unwind")]
+pub(crate) struct AsmUnwindCall {
+    #[label("call to inline assembly that may unwind")]
+    pub span: Span,
+}
+
+#[derive(Diagnostic)]
+#[diag(
+    "call to {$foreign ->
+        [true] foreign function
+        *[false] function pointer
+    } with FFI-unwind ABI"
+)]
 pub(crate) struct FfiUnwindCall {
-    #[label(mir_transform_ffi_unwind_call)]
+    #[label(
+        "call to {$foreign ->
+            [true] foreign function
+            *[false] function pointer
+        } with FFI-unwind ABI"
+    )]
     pub span: Span,
     pub foreign: bool,
 }
 
-#[derive(LintDiagnostic)]
-#[diag(mir_transform_fn_item_ref)]
+#[derive(Diagnostic)]
+#[diag("taking a reference to a function item does not give a function pointer")]
 pub(crate) struct FnItemRef {
-    #[suggestion(code = "{sugg}", applicability = "unspecified")]
+    #[suggestion(
+        "cast `{$ident}` to obtain a function pointer",
+        code = "{sugg}",
+        applicability = "unspecified"
+    )]
     pub span: Span,
     pub sugg: String,
-    pub ident: String,
+    pub ident: Ident,
 }
 
 #[derive(Diagnostic)]
-#[diag(mir_transform_exceeds_mcdc_test_vector_limit)]
-pub(crate) struct MCDCExceedsTestVectorLimit {
-    #[primary_span]
-    pub(crate) span: Span,
-    pub(crate) max_num_test_vectors: usize,
+#[diag("value captured by `{$name}` is never read")]
+#[help("did you mean to capture by reference instead?")]
+pub(crate) struct UnusedCaptureMaybeCaptureRef {
+    pub name: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag("variable `{$name}` is assigned to, but never used")]
+#[note("consider using `_{$name}` instead")]
+pub(crate) struct UnusedVarAssignedOnly {
+    pub name: Symbol,
+    #[subdiagnostic]
+    pub typo: Option<PatternTypo>,
+}
+
+#[derive(Diagnostic)]
+#[diag("value assigned to `{$name}` is never read")]
+pub(crate) struct UnusedAssign {
+    pub name: Symbol,
+    #[subdiagnostic]
+    pub overwrite: Option<UnusedAssignOverwrite>,
+    #[subdiagnostic]
+    pub suggestion: Option<UnusedAssignSuggestion>,
+    #[help("maybe it is overwritten before being read?")]
+    pub help: bool,
+}
+
+pub(crate) struct UnusedAssignOverwrite {
+    pub assigned_span: Span,
+    pub overwrite_span: Span,
+    pub name: Symbol,
+}
+
+impl Subdiagnostic for UnusedAssignOverwrite {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
+        diag.span_label(self.assigned_span, "this value is reassigned later and never used");
+        diag.span_label(
+            self.overwrite_span,
+            format!("`{}` is overwritten here before the previous value is read", self.name),
+        );
+    }
+}
+
+#[derive(Subdiagnostic)]
+#[multipart_suggestion(
+    "you might have meant to mutate the pointed at value being passed in, instead of changing the reference in the local binding",
+    applicability = "maybe-incorrect"
+)]
+pub(crate) struct UnusedAssignSuggestion {
+    pub pre: &'static str,
+    #[suggestion_part(code = "{pre}mut ")]
+    pub ty_span: Option<Span>,
+    #[suggestion_part(code = "")]
+    pub ty_ref_span: Span,
+    #[suggestion_part(code = "*")]
+    pub pre_lhs_span: Span,
+    #[suggestion_part(code = "")]
+    pub rhs_borrow_span: Span,
+}
+
+#[derive(Diagnostic)]
+#[diag("value passed to `{$name}` is never read")]
+#[help("maybe it is overwritten before being read?")]
+pub(crate) struct UnusedAssignPassed {
+    pub name: Symbol,
+}
+
+#[derive(Diagnostic)]
+#[diag("unused variable: `{$name}`")]
+pub(crate) struct UnusedVariable {
+    pub name: Symbol,
+    #[subdiagnostic]
+    pub string_interp: Vec<UnusedVariableStringInterp>,
+    #[subdiagnostic]
+    pub sugg: UnusedVariableSugg,
+}
+
+#[derive(Subdiagnostic)]
+pub(crate) enum UnusedVariableSugg {
+    #[multipart_suggestion("try ignoring the field", applicability = "machine-applicable")]
+    TryIgnore {
+        #[suggestion_part(code = "{name}: _")]
+        shorthands: Vec<Span>,
+        #[suggestion_part(code = "_")]
+        non_shorthands: Vec<Span>,
+        name: Symbol,
+    },
+
+    #[multipart_suggestion(
+        "if this is intentional, prefix it with an underscore",
+        applicability = "machine-applicable"
+    )]
+    TryPrefix {
+        #[suggestion_part(code = "_{name}")]
+        spans: Vec<Span>,
+        name: Symbol,
+        #[subdiagnostic]
+        typo: Option<PatternTypo>,
+    },
+
+    #[help("`{$name}` is captured in macro and introduced a unused variable")]
+    NoSugg {
+        #[primary_span]
+        span: Span,
+        name: Symbol,
+    },
+}
+
+pub(crate) struct UnusedVariableStringInterp {
+    pub lit: Span,
+}
+
+impl Subdiagnostic for UnusedVariableStringInterp {
+    fn add_to_diag<G: EmissionGuarantee>(self, diag: &mut Diag<'_, G>) {
+        diag.span_label(
+            self.lit,
+            msg!("you might have meant to use string interpolation in this string literal"),
+        );
+        diag.multipart_suggestion(
+            msg!("string interpolation only works in `format!` invocations"),
+            vec![
+                (self.lit.shrink_to_lo(), String::from("format!(")),
+                (self.lit.shrink_to_hi(), String::from(")")),
+            ],
+            Applicability::MachineApplicable,
+        );
+    }
+}
+
+#[derive(Subdiagnostic)]
+#[multipart_suggestion(
+    "you might have meant to pattern match on the similarly named {$kind} `{$item_name}`",
+    style = "verbose",
+    applicability = "maybe-incorrect"
+)]
+pub(crate) struct PatternTypo {
+    #[suggestion_part(code = "{code}")]
+    pub span: Span,
+    pub code: String,
+    pub item_name: Symbol,
+    pub kind: &'static str,
 }
 
 pub(crate) struct MustNotSupend<'a, 'tcx> {
@@ -114,31 +318,56 @@ pub(crate) struct MustNotSupend<'a, 'tcx> {
 }
 
 // Needed for def_path_str
-impl<'a> LintDiagnostic<'a, ()> for MustNotSupend<'_, '_> {
-    fn decorate_lint<'b>(self, diag: &'b mut rustc_errors::Diag<'a, ()>) {
-        diag.primary_message(fluent::mir_transform_must_not_suspend);
-        diag.span_label(self.yield_sp, fluent::_subdiag::label);
+impl<'a> Diagnostic<'a, ()> for MustNotSupend<'_, '_> {
+    fn into_diag(self, dcx: DiagCtxtHandle<'a>, level: Level) -> Diag<'a, ()> {
+        let mut diag = Diag::new(
+            dcx,
+            level,
+            msg!("{$pre}`{$def_path}`{$post} held across a suspend point, but should not be"),
+        );
+        diag.span_label(self.yield_sp, msg!("the value is held across this suspend point"));
         if let Some(reason) = self.reason {
             diag.subdiagnostic(reason);
         }
-        diag.span_help(self.src_sp, fluent::_subdiag::help);
+        diag.span_help(self.src_sp, msg!("consider using a block (`{\"{ ... }\"}`) to shrink the value's scope, ending before the suspend point"));
         diag.arg("pre", self.pre);
         diag.arg("def_path", self.tcx.def_path_str(self.def_id));
         diag.arg("post", self.post);
+        diag
     }
 }
 
 #[derive(Subdiagnostic)]
-#[note(mir_transform_note)]
+#[note("{$reason}")]
 pub(crate) struct MustNotSuspendReason {
     #[primary_span]
     pub span: Span,
-    pub reason: String,
+    pub reason: Symbol,
 }
 
-#[derive(LintDiagnostic)]
-#[diag(mir_transform_undefined_transmute)]
-#[note]
-#[note(mir_transform_note2)]
-#[help]
-pub(crate) struct UndefinedTransmute;
+#[derive(Diagnostic)]
+#[diag("`{$callee}` could not be inlined into `{$caller}` but is required to be inlined")]
+#[note("could not be inlined due to: {$reason}")]
+pub(crate) struct ForceInlineFailure {
+    #[label("within `{$caller}`...")]
+    pub caller_span: Span,
+    #[label("`{$callee}` defined here")]
+    pub callee_span: Span,
+    #[label("annotation here")]
+    pub attr_span: Span,
+    #[primary_span]
+    #[label("...`{$callee}` called here")]
+    pub call_span: Span,
+    pub callee: String,
+    pub caller: String,
+    pub reason: &'static str,
+    #[subdiagnostic]
+    pub justification: Option<ForceInlineJustification>,
+}
+
+#[derive(Subdiagnostic)]
+#[note("`{$callee}` is required to be inlined to: {$sym}")]
+pub(crate) struct ForceInlineJustification {
+    pub sym: Symbol,
+    pub callee: String,
+}

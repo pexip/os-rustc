@@ -1,3 +1,391 @@
+rustc (1.97.1+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * enable wasm libstd build again
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 22 Nov 2026 11:44:53 +0100
+
+rustc (1.97.1+dfsg1-1) unstable; urgency=medium
+
+  * upload to unstable
+  * patches: fix forwarded values
+  * bump Standards-Version to 4.7.4 and drop Priority
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 12 Oct 2026 15:05:15 +0200
+
+rustc (1.97.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * wit-bindgen: adapt to changes between versions
+  * rust-src: drop manually vendored std dependencies
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Wed, 30 Sep 2026 14:21:21 +0200
+
+rustc (1.96.1+dfsg1-2~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * Do not ship `/registry` dir created during build
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 12 Oct 2026 10:59:24 +0200
+
+rustc (1.96.1+dfsg1-2) unstable; urgency=medium
+
+  * workaround apparmor kernel bug triggered by test suite
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 04 Oct 2026 19:37:30 +0200
+
+rustc (1.96.1+dfsg1-1) unstable; urgency=medium
+
+  * New upstream release
+  * cargo: undo upstream vendoring of libssh2-sys
+  * build: fix compiler-rt for wasm
+  * cargo wrapper: set correct linker for wasm targets
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 29 Sep 2026 08:39:29 +0200
+
+rustc (1.96.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * update to LLVM 22
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 11 Jun 2026 11:41:50 +0200
+
+rustc (1.95.0+dfsg1-2~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * (temporarily) disable wasm libstd build
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 25 Sep 2026 13:17:31 +0200
+
+rustc (1.95.0+dfsg1-2) unstable; urgency=medium
+
+  * d/control: drop libonig-dev
+  * cherry-pick fixes for CVE-2026-5222 and CVE-2026-5223
+  * upload to unstable
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 28 May 2026 20:58:07 +0200
+
+rustc (1.95.0+dfsg1-1) experimental; urgency=medium
+
+  * New upstream release.
+  * New wasi-libc version (20260129.ec0effd)
+  * rust-src: install std/core/alloc vendored dependencies
+  * add autopkgtest for -Zbuild-std
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 14 May 2026 19:13:56 +0200
+
+rustc (1.94.1+dfsg1-1~bpo13+3) trixie-backports; urgency=medium
+
+  * cherry-pick fixes for CVE-2026-5222 and CVE-2026-5223
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 28 May 2026 21:06:12 +0200
+
+rustc (1.94.1+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * Rebuild on buildds.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 07 May 2026 10:49:05 +0200
+
+rustc (1.94.1+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * relax libgit2 dependency
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 04 May 2026 14:36:25 +0200
+
+rustc (1.94.1+dfsg1-1) unstable; urgency=medium
+
+  * upload to unstable
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 16 Apr 2026 10:00:20 +0200
+
+rustc (1.94.1+dfsg1-1~exp3) experimental; urgency=medium
+
+  * also skip rust-analyzer tests on hurd
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 14 Apr 2026 09:25:46 +0200
+
+rustc (1.94.1+dfsg1-1~exp2) experimental; urgency=medium
+
+  * skip rust-analyzer tests on most architectures
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 13 Apr 2026 14:26:27 +0200
+
+rustc (1.94.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * Update to wasi-libc 20251114.ac020b8
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 10 Apr 2026 09:15:06 +0200
+
+rustc (1.93.1+dfsg1-2~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 17 Apr 2026 11:27:49 +0200
+
+rustc (1.93.1+dfsg1-2) unstable; urgency=medium
+
+  * doc: fix cargo book reference
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Wed, 08 Apr 2026 19:02:02 +0200
+
+rustc (1.93.1+dfsg1-1) unstable; urgency=medium
+
+  * build: disable clang-rt on armel
+  * Upload to unstable
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 07 Apr 2026 13:41:25 +0200
+
+rustc (1.93.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * build-wit-bindgen: call twice for both versions
+  * d/rules: de-duplicate lists of workspaces (Closes: #1048141)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 10 Mar 2026 13:38:51 +0100
+
+rustc (1.92.0+dfsg1-2~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 07 Apr 2026 18:52:08 +0200
+
+rustc (1.92.0+dfsg1-2) unstable; urgency=high
+
+  * backport tar CVE-2026-33055/CVE-2026-33056 fixes
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 26 Mar 2026 11:27:54 +0100
+
+rustc (1.92.0+dfsg1-1) unstable; urgency=medium
+
+  * autopkgtests: split download from build test
+  * d/rules: fix clean target (Closes: #1048141)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 08 Mar 2026 11:11:47 +0100
+
+rustc (1.92.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * mark rust-src as M-A:foreign (Closes: #1101952)
+  * debian/rules: remove unused code (Closes: #1122648)
+  * fix cross-build (pending libonig-dev fix)
+  * cargo wrapper: also handle cargo-c commands
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 23 Jan 2026 17:54:07 +0100
+
+rustc (1.91.1+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * build: disable clang-rt on armel
+  * source-only upload
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 07 Apr 2026 18:50:14 +0200
+
+rustc (1.91.1+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sat, 04 Apr 2026 19:40:45 +0200
+
+rustc (1.91.1+dfsg1-1) unstable; urgency=medium
+
+  * Upload to unstable
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 26 Dec 2025 20:54:51 +0100
+
+rustc (1.91.1+dfsg1-1~exp3) experimental; urgency=medium
+
+  * build: skip compiler-rt on x32
+  * hurd: enable flock support
+  * build: bypass bootstrap lock on hurd
+  * rules: fix dh_auto_clean if no extra vendor tarball exists
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 16 Dec 2025 13:00:29 +0100
+
+rustc (1.91.1+dfsg1-1~exp2) experimental; urgency=medium
+
+  * config: fix optimized-compiler-rt on sparc64/hurd
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 15 Dec 2025 15:21:33 +0100
+
+rustc (1.91.1+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * upgrade to LLVM 21
+  * regenerate wit-bindgen object files
+  * config: set LLVM compiler-rt as optimized-compiler-builtins
+  * build: add bpfel/bpfeb stdlib package
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 12 Dec 2025 15:37:41 +0100
+
+rustc (1.90.0+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * Source-only upload for trixie-backports (Closes: #1121817)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sat, 06 Dec 2025 10:00:04 +0100
+
+rustc (1.90.0+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 30 Oct 2025 09:06:17 +0100
+
+rustc (1.90.0+dfsg1-1) unstable; urgency=medium
+
+  * rust-src: add lintian override for jquery copy in benchmark input
+  * d/control: let rust-analyzer recommends rust-src (Closes: #1117559)
+  * fix loongarch64 build
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sat, 25 Oct 2025 10:07:56 +0200
+
+rustc (1.90.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * loongarch: fix std_detect with LLVM 19
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 16 Oct 2025 11:20:34 +0200
+
+rustc (1.89.0+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * source-only upload
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 26 Oct 2025 17:37:38 +0100
+
+rustc (1.89.0+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 23 Oct 2025 21:15:10 +0200
+
+rustc (1.89.0+dfsg1-1) unstable; urgency=medium
+
+  * cherry-pick f32/f64::{min,max}imum fallback
+  * loongarch: fix C function ABI wrt floats
+  * d/rules: count failed test invocations as test failures (again)
+  * x32: set panic strategy to abort
+  * x32: skip test suite analysis
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 13 Oct 2025 15:19:45 +0200
+
+rustc (1.89.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * update config.toml.in
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 10 Oct 2025 11:57:40 +0200
+
+rustc (1.88.0+dfsg1-2~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 09 Oct 2025 12:47:04 +0200
+
+rustc (1.88.0+dfsg1-2) unstable; urgency=medium
+
+  * add lld-19 to Build-Depends-Indep
+  * fix cargo-doc references in rust-doc
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 03 Oct 2025 10:19:57 +0200
+
+rustc (1.88.0+dfsg1-1) unstable; urgency=medium
+
+  * cherry-pick libc fix for hurd
+  * loongarch64: fix typo in patch disabling f16
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 30 Sep 2025 08:45:39 +0200
+
+rustc (1.88.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * fix or disable more broken tests
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Thu, 25 Sep 2025 10:36:50 +0200
+
+rustc (1.87.0+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * no-change source-only upload
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 29 Sep 2025 08:54:07 +0200
+
+rustc (1.87.0+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sat, 27 Sep 2025 22:10:20 +0200
+
+rustc (1.87.0+dfsg1-1) unstable; urgency=medium
+
+  * revert changes requiring LLVM >=20 (fix loongarch64/mips64el)
+  * fix more broken tests
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sat, 20 Sep 2025 16:00:58 +0200
+
+rustc (1.87.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * cherry-pick fix for PROFILER_RT linking
+  * fix some broken tests
+  * config: update to 1.87.0 change-id
+  * d/control: correctly pull in liblzma-dev
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 09 Sep 2025 21:23:03 +0200
+
+rustc (1.86.0+dfsg1-1~bpo13+2) trixie-backports; urgency=medium
+
+  * no-change source-only upload
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Fri, 05 Sep 2025 09:20:38 +0200
+
+rustc (1.86.0+dfsg1-1~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 31 Aug 2025 11:31:17 +0200
+
+rustc (1.86.0+dfsg1-1) unstable; urgency=medium
+
+  * upload to unstable
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Sun, 10 Aug 2025 10:56:06 +0200
+
+rustc (1.86.0+dfsg1-1~exp4) experimental; urgency=medium
+
+  * ppc64: downgrade baseline to Power4+ (Closes: #1110059)
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Mon, 04 Aug 2025 18:03:21 +0200
+
+rustc (1.86.0+dfsg1-1~exp3) experimental; urgency=medium
+
+  * fix bswap codegen test broken on some 64-bit architectures
+  * fix x32 bootstrap (Closes: #1109669)
+  * d/rules: allow ~exp version and 'unreleased' distribution
+  * d/copyright: update FSF address
+  * cargo wrapper: support 'terse' DEB_BUILD_OPTION (Closes: #1103509)
+  * d/rules: properly cleanup after build (Closes: #1048141)
+  * d/rules: don't configure twice in arch+indep build
+  * d/rules: replace libzlma-sys hack with patch
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 22 Jul 2025 22:20:24 +0200
+
+rustc (1.86.0+dfsg1-1~exp2) experimental; urgency=medium
+
+  * install: drop generated copyright/licenses
+  * build: move non-release archs to highest test fail category
+  * fix another broken test
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 03 Jun 2025 13:05:55 +0200
+
+rustc (1.86.0+dfsg1-1~exp1) experimental; urgency=medium
+
+  * New upstream release
+  * config: set ninja and lld to false
+  * patches: re-add accidentally dropped hunk of gitoxide patch
+  * mdbook: cherry-pick upstream fix for error-index book
+  * prune: also prune input list for generating copyright information
+  * rust-docs: install upstream copyright and license files
+
+ -- Fabian Grünbichler <debian@fabian.gruenbichler.email>  Tue, 13 May 2025 10:11:12 +0200
+
 rustc (1.85.1+dfsg1-1+pexip25u3+deb13u1) pexip-trixie; urgency=medium
 
   * New upstream release

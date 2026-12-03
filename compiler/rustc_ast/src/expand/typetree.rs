@@ -21,9 +21,9 @@
 
 use std::fmt;
 
-use crate::expand::{Decodable, Encodable, HashStable_Generic};
+use crate::expand::{Decodable, Encodable, StableHash};
 
-#[derive(Clone, Copy, Eq, PartialEq, Encodable, Decodable, Debug, HashStable_Generic)]
+#[derive(Clone, Copy, Eq, PartialEq, Encodable, Decodable, Debug, StableHash)]
 pub enum Kind {
     Anything,
     Integer,
@@ -31,10 +31,11 @@ pub enum Kind {
     Half,
     Float,
     Double,
+    F128,
     Unknown,
 }
 
-#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, HashStable_Generic)]
+#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, StableHash)]
 pub struct TypeTree(pub Vec<Type>);
 
 impl TypeTree {
@@ -58,13 +59,13 @@ impl TypeTree {
     }
 }
 
-#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, HashStable_Generic)]
+#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, StableHash)]
 pub struct FncTree {
     pub args: Vec<TypeTree>,
     pub ret: TypeTree,
 }
 
-#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, HashStable_Generic)]
+#[derive(Clone, Eq, PartialEq, Encodable, Decodable, Debug, StableHash)]
 pub struct Type {
     pub offset: isize,
     pub size: usize,

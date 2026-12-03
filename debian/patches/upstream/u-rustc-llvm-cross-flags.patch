@@ -8,10 +8,10 @@ Subject: u-rustc-llvm-cross-flags
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/compiler/rustc_llvm/build.rs b/compiler/rustc_llvm/build.rs
-index d9d2829..bb6677e 100644
+index ed1b75b..f629016 100644
 --- a/compiler/rustc_llvm/build.rs
 +++ b/compiler/rustc_llvm/build.rs
-@@ -328,7 +328,7 @@ fn main() {
+@@ -434,7 +434,7 @@ fn main() {
              if let Some(stripped) = lib.strip_prefix("-LIBPATH:") {
                  println!("cargo:rustc-link-search=native={}", stripped.replace(&host, &target));
              } else if let Some(stripped) = lib.strip_prefix("-L") {

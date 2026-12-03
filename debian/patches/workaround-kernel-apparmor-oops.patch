@@ -1,0 +1,29 @@
+From: =?utf-8?q?Fabian_Gr=C3=BCnbichler?= <git@fabian.gruenbichler.email>
+Date: Sun, 4 Oct 2026 19:36:08 +0200
+Subject: workaround kernel apparmor oops
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+see #1145111
+
+Signed-off-by: Fabian Grünbichler <git@fabian.gruenbichler.email>
+---
+ library/std/src/os/unix/net/tests.rs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/library/std/src/os/unix/net/tests.rs b/library/std/src/os/unix/net/tests.rs
+index d88c971..2bb3a4e 100644
+--- a/library/std/src/os/unix/net/tests.rs
++++ b/library/std/src/os/unix/net/tests.rs
+@@ -527,8 +527,9 @@ fn test_abstract_datagram_bind_send_to_addr() {
+     assert_eq!(addr.as_abstract_name().unwrap(), b"ns1");
+ }
+ 
++// Debian: triggers #1145111, re-enable once kernels on buildds are fixed
+ #[cfg(any(target_os = "android", target_os = "linux", target_os = "cygwin"))]
+-#[test]
++#[allow(dead_code)]
+ #[cfg_attr(target_os = "cygwin", ignore)] // Cygwin cannot bind to abstract addr
+ fn test_abstract_datagram_connect_addr() {
+     let addr1 = or_panic!(SocketAddr::from_abstract_name(b"ns3"));

@@ -1,36 +1,33 @@
-use rustc_ast::attr::AttributeExt;
-use rustc_attr_data_structures::TransparencyError;
 use rustc_span::hygiene::Transparency;
-use rustc_span::sym;
 
-pub fn find_transparency(
-    attrs: &[impl AttributeExt],
-    macro_rules: bool,
-) -> (Transparency, Option<TransparencyError>) {
-    let mut transparency = None;
-    let mut error = None;
-    for attr in attrs {
-        if attr.has_name(sym::rustc_macro_transparency) {
-            if let Some((_, old_span)) = transparency {
-                error = Some(TransparencyError::MultipleTransparencyAttrs(old_span, attr.span()));
-                break;
-            } else if let Some(value) = attr.value_str() {
-                transparency = Some((
-                    match value {
-                        sym::transparent => Transparency::Transparent,
-                        sym::semitransparent => Transparency::SemiTransparent,
-                        sym::opaque => Transparency::Opaque,
-                        _ => {
-                            error =
-                                Some(TransparencyError::UnknownTransparency(value, attr.span()));
-                            continue;
-                        }
-                    },
-                    attr.span(),
-                ));
+use super::prelude::*;
+
+pub(crate) struct RustcMacroTransparencyParser;
+
+impl SingleAttributeParser for RustcMacroTransparencyParser {
+    const PATH: &[Symbol] = &[sym::rustc_macro_transparency];
+    const ON_DUPLICATE: OnDuplicate = OnDuplicate::Custom(|cx, used, unused| {
+        cx.dcx().span_err(vec![used, unused], "multiple macro transparency attributes");
+    });
+    const ALLOWED_TARGETS: AllowedTargets = AllowedTargets::AllowList(&[Allow(Target::MacroDef)]);
+    const TEMPLATE: AttributeTemplate =
+        template!(NameValueStr: ["transparent", "semiopaque", "opaque"]);
+
+    fn convert(cx: &mut AcceptContext<'_, '_>, args: &ArgParser) -> Option<AttributeKind> {
+        let nv = cx.expect_name_value(args, cx.attr_span, None)?;
+        match nv.value_as_str() {
+            Some(sym::transparent) => Some(Transparency::Transparent),
+            Some(sym::semiopaque) => Some(Transparency::SemiOpaque),
+            Some(sym::opaque) => Some(Transparency::Opaque),
+            Some(_) => {
+                cx.adcx().expected_specific_argument_strings(
+                    nv.value_span,
+                    &[sym::transparent, sym::semiopaque, sym::opaque],
+                );
+                None
             }
+            None => None,
         }
+        .map(AttributeKind::RustcMacroTransparency)
     }
-    let fallback = if macro_rules { Transparency::SemiTransparent } else { Transparency::Opaque };
-    (transparency.map_or(fallback, |t| t.0), error)
 }

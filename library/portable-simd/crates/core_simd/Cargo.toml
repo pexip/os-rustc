@@ -1,7 +1,7 @@
 [package]
 name = "core_simd"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 homepage = "https://github.com/rust-lang/portable-simd"
 repository = "https://github.com/rust-lang/portable-simd"
 keywords = ["core", "simd", "intrinsics"]
@@ -9,19 +9,22 @@ categories = ["hardware-support", "no-std"]
 license = "MIT OR Apache-2.0"
 
 [features]
-default = ["as_crate"]
+default = ["as_crate", "std"]
 as_crate = []
 std = []
-all_lane_counts = []
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
 
 [dev-dependencies.proptest]
-version = "0.10"
+workspace = true
+
+# Enable the `wasm_js` feature so that getrandom works on wasm32-unknown-unknown.
+[dev-dependencies.getrandom]
+version = "0.3.4"
 default-features = false
-features = ["alloc"]
+features = ["wasm_js"]
 
 [dev-dependencies.test_helpers]
 path = "../test_helpers"

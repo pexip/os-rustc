@@ -5,17 +5,16 @@ use std::io::prelude::*;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::str;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use crate::prelude::*;
 use cargo_test_support::git::{add_submodule, cargo_uses_gitoxide};
 use cargo_test_support::paths;
-use cargo_test_support::prelude::IntoData;
-use cargo_test_support::prelude::*;
 use cargo_test_support::registry::Package;
+use cargo_test_support::{Project, sleep_ms, str, t};
 use cargo_test_support::{basic_lib_manifest, basic_manifest, git, main_file, project};
-use cargo_test_support::{sleep_ms, str, t, Project};
 
 #[cargo_test]
 fn cargo_compile_simple_git_dep() {
@@ -250,10 +249,20 @@ fn cargo_compile_git_dep_pull_request() {
 
     // Make a reference in GitHub's pull request ref naming convention.
     let repo = git2::Repository::open(&git_project.root()).unwrap();
-    let oid = repo.refname_to_id("HEAD").unwrap();
-    let force = false;
     let log_message = "open pull request";
-    repo.reference("refs/pull/330/head", oid, force, log_message)
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    let author = repo.signature().unwrap();
+    let oid = repo
+        .commit(
+            None,
+            &author,
+            &author,
+            log_message,
+            &parent.tree().unwrap(),
+            &[&parent],
+        )
+        .unwrap();
+    repo.reference("refs/pull/330/head", oid, false, log_message)
         .unwrap();
 
     let project = project
@@ -291,6 +300,25 @@ fn cargo_compile_git_dep_pull_request() {
         .run();
 
     assert!(project.bin("foo").is_file());
+
+    // Delete the local cache, but keep the Cargo.lock to prevent regression
+    // of <https://github.com/rust-lang/cargo/issues/16767>
+    // This ensures we fetch the refs/pull/330/head spec explicitly, even
+    // if we have a locked commit.
+    paths::cargo_home().join("git").rm_rf();
+
+    project
+        .cargo("check")
+        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+        .with_stderr_data(str![[r#"
+[UPDATING] git repository `[ROOTURL]/dep1`
+...
+[CHECKING] dep1 v0.5.0 ([ROOTURL]/dep1?rev=refs%2Fpull%2F330%2Fhead#[..])
+[CHECKING] foo v0.0.0 ([ROOT]/foo)
+[FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
+
+"#]])
+        .run();
 }
 
 #[cargo_test]
@@ -528,6 +556,7 @@ this is dep1 this is dep2
 #[cargo_test]
 fn cargo_compile_with_short_ssh_git() {
     let url = "git@github.com:a/dep";
+    let well_formed_url = "ssh://git@github.com/a/dep";
 
     let p = project()
         .file(
@@ -565,9 +594,9 @@ fn cargo_compile_with_short_ssh_git() {
 [ERROR] failed to parse manifest at `[ROOT]/foo/Cargo.toml`
 
 Caused by:
-  invalid url `{}`: relative URL without a base
+  invalid url `{}`: relative URL without a base; try using `{}` instead
 ",
-            url
+            url, well_formed_url
         ))
         .run();
 }
@@ -813,7 +842,14 @@ fn update_with_shared_deps() {
         .with_status(101)
         .with_stderr_data(str![[r#"
 [UPDATING] git repository `[ROOTURL]/bar`
-[ERROR] Unable to update [ROOTURL]/bar#0.1.2
+[ERROR] failed to get `bar` as a dependency of package `dep1 v0.5.0 ([ROOT]/foo/dep1)`
+    ... which satisfies path dependency `dep1` (locked to 0.5.0) of package `foo v0.5.0 ([ROOT]/foo)`
+
+Caused by:
+  failed to load source for dependency `bar`
+
+Caused by:
+  unable to update [ROOTURL]/bar#0.1.2
 
 Caused by:
   revspec '0.1.2' not found; class=Reference (4); code=NotFound (-3)
@@ -919,6 +955,12 @@ fn dep_with_submodule() {
 
 "#]])
         .run();
+
+    let db_paths = glob::glob(paths::cargo_home().join("git/db/dep2-*").to_str().unwrap())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(db_paths.len(), 1, "submodule db created once");
 }
 
 #[cargo_test]
@@ -989,6 +1031,17 @@ fn dep_with_relative_submodule() {
 
 "#]])
         .run();
+
+    let db_paths = glob::glob(
+        paths::cargo_home()
+            .join("git/db/deployment-*")
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap()
+    .map(Result::unwrap)
+    .collect::<Vec<_>>();
+    assert_eq!(db_paths.len(), 1, "submodule db created once");
 }
 
 #[cargo_test]
@@ -1054,13 +1107,16 @@ Caused by:
   failed to load source for dependency `dep1`
 
 Caused by:
-  Unable to update [ROOTURL]/dep1
+  unable to update [ROOTURL]/dep1
 
 Caused by:
   failed to update submodule `src`
 
 Caused by:
-  object not found - no match for id ([..]); class=Odb (9); code=NotFound (-3)
+  failed to fetch submodule `src` from [ROOTURL]/dep2
+
+Caused by:
+  revspec '[..]' not found; class=Reference (4); code=NotFound (-3)
 
 "#]];
 
@@ -1277,13 +1333,11 @@ fn unused_ambiguous_published_deps() {
     p.cargo("build").run();
     p.cargo("run")
         .with_stderr_data(str![[r#"
-[ERROR] invalid table header
-expected `.`, `]`
+[ERROR] unclosed table, expected `]`
  --> ../home/.cargo/git/checkouts/dep-[HASH]/[..]/invalid/Cargo.toml:2:29
   |
 2 |                     [package
   |                             ^
-  |
 [FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
 [RUNNING] `target/debug/foo[EXE]`
 
@@ -1474,7 +1528,7 @@ fn dep_with_changed_submodule() {
     });
 
     let repo = git2::Repository::open(&git_project.root()).unwrap();
-    let mut sub = git::add_submodule(&repo, &git_project2.url().to_string(), Path::new("src"));
+    let mut sub = git::add_submodule(&repo, git_project2.url().as_ref(), Path::new("src"));
     git::commit(&repo);
 
     let p = project
@@ -1520,6 +1574,12 @@ project2
 "#]])
         .run();
 
+    let db_paths = glob::glob(paths::cargo_home().join("git/db/dep2-*").to_str().unwrap())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(db_paths.len(), 1, "submodule db created once");
+
     git_project.change_file(
         ".gitmodules",
         &format!(
@@ -1536,7 +1596,7 @@ project2
             .remote_add_fetch("origin", "refs/heads/*:refs/heads/*")
             .unwrap();
         subrepo
-            .remote_set_url("origin", &git_project3.url().to_string())
+            .remote_set_url("origin", git_project3.url().as_ref())
             .unwrap();
         let mut origin = subrepo.find_remote("origin").unwrap();
         origin.fetch(&Vec::<String>::new(), None, None).unwrap();
@@ -1561,6 +1621,12 @@ project2
 
 "#]])
         .run();
+
+    let db_paths = glob::glob(paths::cargo_home().join("git/db/dep3-*").to_str().unwrap())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(db_paths.len(), 1, "submodule db created once");
 
     println!("last run");
     p.cargo("run")
@@ -2109,8 +2175,8 @@ fn update_ambiguous() {
     p.cargo("update bar")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[ERROR] There are multiple `bar` packages in your project, and the specification `bar` is ambiguous.
-Please re-run this command with one of the following specifications:
+[ERROR] specification `bar` is ambiguous
+[HELP] re-run this command with one of the following specifications
   bar@0.5.0
   bar@0.6.0
 
@@ -2809,19 +2875,18 @@ fn invalid_git_dependency_manifest() {
         .with_status(101)
         .with_stderr_data(str![[r#"
 [UPDATING] git repository `[ROOTURL]/dep1`
-[ERROR] duplicate key `categories` in table `package`
+[ERROR] duplicate key
  --> ../home/.cargo/git/checkouts/dep1-[HASH]/[..]/Cargo.toml:9:21
   |
 9 |                     categories = ["algorithms"]
-  |                     ^
-  |
+  |                     ^^^^^^^^^^
 [ERROR] failed to get `dep1` as a dependency of package `foo v0.5.0 ([ROOT]/foo)`
 
 Caused by:
   failed to load source for dependency `dep1`
 
 Caused by:
-  Unable to update [ROOTURL]/dep1
+  unable to update [ROOTURL]/dep1
 
 "#]])
         .run();
@@ -2993,7 +3058,7 @@ fn templatedir_doesnt_cause_problems() {
             &format!(
                 r#"
                     [package]
-                    name = "fo"
+                    name = "foo"
                     version = "0.5.0"
                     edition = "2015"
                     authors = []
@@ -3161,11 +3226,13 @@ fn dirty_submodule() {
         .cargo("package --no-verify")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[WARNING] manifest has no description, license, license-file, documentation, homepage or repository.
-See https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info.
-[ERROR] 1 files in the working directory contain changes that were not yet committed into git:
+[WARNING] manifest has no description, license, license-file, documentation, homepage or repository
+  |
+  = [NOTE] see https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info
+[ERROR] 2 files in the working directory contain changes that were not yet committed into git:
 
 .gitmodules
+src/lib.rs
 
 to proceed despite this and include the uncommitted changes, pass the `--allow-dirty` flag
 
@@ -3181,8 +3248,9 @@ to proceed despite this and include the uncommitted changes, pass the `--allow-d
         .cargo("package --no-verify")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[WARNING] manifest has no description, license, license-file, documentation, homepage or repository.
-See https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info.
+[WARNING] manifest has no description, license, license-file, documentation, homepage or repository
+  |
+  = [NOTE] see https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info
 [ERROR] 1 files in the working directory contain changes that were not yet committed into git:
 
 src/lib.rs
@@ -3207,11 +3275,13 @@ to proceed despite this and include the uncommitted changes, pass the `--allow-d
         .cargo("package --no-verify")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[WARNING] manifest has no description, license, license-file, documentation, homepage or repository.
-See https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info.
-[ERROR] 1 files in the working directory contain changes that were not yet committed into git:
+[WARNING] manifest has no description, license, license-file, documentation, homepage or repository
+  |
+  = [NOTE] see https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info
+[ERROR] 2 files in the working directory contain changes that were not yet committed into git:
 
 src/.gitmodules
+src/bar/mod.rs
 
 to proceed despite this and include the uncommitted changes, pass the `--allow-dirty` flag
 
@@ -3229,8 +3299,9 @@ to proceed despite this and include the uncommitted changes, pass the `--allow-d
         .cargo("package --no-verify")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[WARNING] manifest has no description, license, license-file, documentation, homepage or repository.
-See https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info.
+[WARNING] manifest has no description, license, license-file, documentation, homepage or repository
+  |
+  = [NOTE] see https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info
 [ERROR] 1 files in the working directory contain changes that were not yet committed into git:
 
 src/bar/new_file.rs
@@ -3469,12 +3540,13 @@ fn two_dep_forms() {
         .file("a/src/lib.rs", "")
         .build();
 
-    // This'll download the git repository twice, one with HEAD and once with
+    // This will download the git repository twice, one with HEAD and once with
     // the master branch. Then it'll compile 4 crates, the 2 git deps, then
     // the two local deps.
     project
         .cargo("check")
-        .with_stderr_data(str![[r#"
+        .with_stderr_data(
+            str![[r#"
 [UPDATING] git repository `[ROOTURL]/dep1`
 [UPDATING] git repository `[ROOTURL]/dep1`
 [LOCKING] 3 packages to latest compatible versions
@@ -3484,7 +3556,9 @@ fn two_dep_forms() {
 [CHECKING] foo v0.5.0 ([ROOT]/foo)
 [FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
 
-"#]])
+"#]]
+            .unordered(),
+        )
         .run();
 }
 
@@ -3646,6 +3720,7 @@ fn metadata_master_consistency() {
                 "root": "[..]foo#0.1.0"
               },
               "target_directory": "[..]",
+              "build_directory": "[..]",
               "version": 1,
               "workspace_root": "[..]",
               "metadata": null
@@ -4092,13 +4167,19 @@ fn github_fastpath_error_message() {
         .with_stderr_data(str![[r#"
 [UPDATING] git repository `https://github.com/rust-lang/bitflags.git`
 fatal: remote [ERROR] upload-pack: not our ref 11111b376b93484341c68fbca3ca110ae5cd2790
+[WARNING] spurious network error (3 tries remaining): process didn't exit successfully: `git fetch --no-tags --force --update-head-ok [..]
+fatal: remote [ERROR] upload-pack: not our ref 11111b376b93484341c68fbca3ca110ae5cd2790
+[WARNING] spurious network error (2 tries remaining): process didn't exit successfully: `git fetch --no-tags --force --update-head-ok [..]
+fatal: remote [ERROR] upload-pack: not our ref 11111b376b93484341c68fbca3ca110ae5cd2790
+[WARNING] spurious network error (1 try remaining): process didn't exit successfully: `git fetch --no-tags --force --update-head-ok [..]
+fatal: remote [ERROR] upload-pack: not our ref 11111b376b93484341c68fbca3ca110ae5cd2790
 [ERROR] failed to get `bitflags` as a dependency of package `foo v0.1.0 ([ROOT]/foo)`
 
 Caused by:
   failed to load source for dependency `bitflags`
 
 Caused by:
-  Unable to update https://github.com/rust-lang/bitflags.git?rev=11111b376b93484341c68fbca3ca110ae5cd2790
+  unable to update https://github.com/rust-lang/bitflags.git?rev=11111b376b93484341c68fbca3ca110ae5cd2790
 
 Caused by:
   failed to clone into: [ROOT]/home/.cargo/git/db/bitflags-[HASH]
@@ -4141,7 +4222,7 @@ Caused by:
   failed to load source for dependency `bitflags`
 
 Caused by:
-  Unable to update https://github.com/rust-lang/bitflags.git?rev=11111b376b93484341c68fbca3ca110ae5cd2790
+  unable to update https://github.com/rust-lang/bitflags.git?rev=11111b376b93484341c68fbca3ca110ae5cd2790
 
 Caused by:
   failed to clone into: [ROOT]/home/.cargo/git/db/bitflags-[HASH]
@@ -4256,6 +4337,153 @@ Cargo.toml
 Cargo.toml.orig
 src/main.rs
 
+"#]])
+        .run();
+}
+
+#[cargo_test]
+fn dep_with_cached_submodule() {
+    let project = project();
+    let git_project = git::new("dep1", |project| {
+        project.file("Cargo.toml", &basic_manifest("dep1", "0.5.0"))
+    });
+    let git_project2 = git::new("dep2", |project| {
+        project.file("Cargo.toml", &basic_manifest("dep2", "0.5.0"))
+    });
+    let git_project3 = git::new("dep3", |project| project.file("lib.rs", "pub fn dep() {}"));
+
+    let url = git_project3.root().to_url().to_string();
+
+    let repo = git2::Repository::open(&git_project.root()).unwrap();
+    git::add_submodule(&repo, &url, Path::new("src"));
+    git::commit(&repo);
+
+    let repo2 = git2::Repository::open(&git_project2.root()).unwrap();
+    git::add_submodule(&repo2, &url, Path::new("src"));
+    git::commit(&repo2);
+
+    let project = project
+        .file(
+            "Cargo.toml",
+            &format!(
+                r#"
+                    [package]
+
+                    name = "foo"
+                    version = "0.5.0"
+                    edition = "2015"
+                    authors = ["wycats@example.com"]
+
+                    [dependencies.dep1]
+                    git = '{}'
+
+                    [dependencies.dep2]
+                    git = '{}'
+
+                "#,
+                git_project.url(),
+                git_project2.url(),
+            ),
+        )
+        .file(
+            "src/lib.rs",
+            r#"
+                extern crate dep1; pub fn foo() { dep1::dep() }
+                extern crate dep2; pub fn bar() { dep2::dep() }
+            "#,
+        )
+        .build();
+
+    project
+        .cargo("check")
+        .with_stderr_data(str![[r#"
+[UPDATING] git repository `[ROOTURL]/dep1`
+[UPDATING] git submodule `[ROOTURL]/dep3`
+[UPDATING] git repository `[ROOTURL]/dep2`
+[LOCKING] 2 packages to latest compatible versions
+[CHECKING] dep[..] v0.5.0 ([ROOTURL]/dep[..]#[..])
+[CHECKING] dep[..] v0.5.0 ([ROOTURL]/dep[..]#[..])
+[CHECKING] foo v0.5.0 ([ROOT]/foo)
+[FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
+
+"#]])
+        .run();
+
+    let db_paths = glob::glob(paths::cargo_home().join("git/db/dep3-*").to_str().unwrap())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(db_paths.len(), 1, "submodule db created once");
+}
+
+#[cargo_test]
+fn dep_with_scp_like_submodule_url() {
+    // Regression test for https://github.com/rust-lang/cargo/pull/16727
+    let git_project = git::new("dep1", |project| {
+        project
+            .file("Cargo.toml", &basic_manifest("dep1", "0.5.0"))
+            .file("src/lib.rs", "pub fn dep() {}")
+    });
+    let git_project2 = git::new("dep2", |project| project.file("lib.rs", "pub fn dep2() {}"));
+
+    let repo = git2::Repository::open(&git_project.root()).unwrap();
+    let url = git_project2.root().to_url().to_string();
+    git::add_submodule(&repo, &url, Path::new("submod"));
+    git::commit(&repo);
+
+    git_project.change_file(
+        ".gitmodules",
+        "[submodule \"submod\"]\n\tpath = submod\n\turl = git@github.com:foo/bar.git",
+    );
+    git::add(&repo);
+    git::commit(&repo);
+
+    let p = project()
+        .file(
+            "Cargo.toml",
+            &format!(
+                r#"
+                    [package]
+                    name = "foo"
+                    version = "0.5.0"
+                    edition = "2015"
+
+                    [dependencies.dep1]
+                    git = '{}'
+                "#,
+                git_project.url()
+            ),
+        )
+        .file("src/lib.rs", "extern crate dep1;")
+        .build();
+
+    // With the SCP-like URL fix, Cargo preserves the original SCP-like URL
+    // for the actual fetch, while using the ssh:// form internally for caching.
+    // The fetch fails because the SSH server is not reachable, but the URL
+    // shown in messages is the original SCP-like form.
+    p.cargo("fetch")
+        .env(
+            "GIT_SSH_COMMAND",
+            "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR",
+        )
+        .with_status(101)
+        .with_stderr_data(str![[r#"
+[UPDATING] git repository `[ROOTURL]/dep1`
+[UPDATING] git submodule `git@github.com:foo/bar.git`
+[ERROR] failed to get `dep1` as a dependency of package `foo v0.5.0 ([ROOT]/foo)`
+
+Caused by:
+  failed to load source for dependency `dep1`
+
+Caused by:
+  unable to update [ROOTURL]/dep1
+
+Caused by:
+  failed to update submodule `submod`
+
+Caused by:
+  failed to fetch submodule `submod` from git@github.com:foo/bar.git
+...
 "#]])
         .run();
 }

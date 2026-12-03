@@ -43,6 +43,12 @@ msginit -i po/messages.pot -l xx -o po/xx.po
 msgmerge --update po/xx.po po/messages.pot
 ```
 
+#### Tracking translation progress
+
+```bash
+msgfmt --statistics po/xx.po
+```
+
 ### Editing translation resources
 
 After generating a translation resource `po/xx.po`, you can write translation messages in `msgstr` entry of `po/xx.po`.
@@ -55,7 +61,7 @@ MDBOOK_BOOK__LANGUAGE=xx mdbook serve
 
 ### Add a language entry
 
-Please add a language entry in `.github/workflows/rbe.yml`, `theme/index.hbs`, and `src/bootstrap/src/core/build_steps/doc.rs` in [rust-lang/rust](https://github.com/rust-lang/rust) like below:
+Please add a language entry in `.github/workflows/rbe.yml`, `theme/head.hbs`, and `src/bootstrap/src/core/build_steps/doc.rs` in [rust-lang/rust](https://github.com/rust-lang/rust) like below:
 
 * `rbe.yml`
 
@@ -65,7 +71,7 @@ env:
   LANGUAGES: xx yy zz
 ```
 
-* `index.hbs`
+* `head.hbs`
 
 ```html
 <ul id="language-list" class="theme-popup" aria-label="Languages" role="menu">

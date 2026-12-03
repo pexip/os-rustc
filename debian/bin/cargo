@@ -79,21 +79,9 @@ def in_cwd(p=None):
     cwd = os.getcwd()
     return os.path.join(cwd, p) if p else cwd
 
-def prepare_debian(cargo_home, registry, cratespec, host_gnu_type, ldflags, link_from_system, extra_rustflags):
-    registry_path = in_cwd(registry)
-    if link_from_system:
-        log(f'linking {SYSTEM_REGISTRY}/* into {registry_path}/')
-        os.makedirs(registry_path, exist_ok=True)
-        crates = os.listdir(SYSTEM_REGISTRY) if os.path.isdir(SYSTEM_REGISTRY) else []
-        for c in crates:
-            target = os.path.join(registry_path, c)
-            if not os.path.islink(target):
-                os.symlink(os.path.join(SYSTEM_REGISTRY, c), target)
-    elif not os.path.exists(registry_path):
-        raise ValueError(f'non-existent registry: {registry}')
-
+def prepare_rustflags(cratespec, registry_path, linker, ldflags, link_from_system, extra_rustflags):
     rustflags = "-C debuginfo=2 -C strip=none --cap-lints warn".split()
-    rustflags.extend(["-C", f'linker={host_gnu_type}-gcc'])
+    rustflags.extend(["-C", f'linker={linker}'])
     for f in ldflags:
         rustflags.extend(["-C", f'link-arg={f}'])
     if link_from_system:
@@ -113,6 +101,25 @@ def prepare_debian(cargo_home, registry, cratespec, host_gnu_type, ldflags, link
     # We probably need to add override_dh_makeshlibs to d/rules of rustc
     #rustflags.extend(["-C", "prefer-dynamic"])
 
+    return rustflags
+
+
+def prepare_debian(cargo_home, registry, cratespec, host_gnu_type, ldflags, link_from_system, extra_rustflags):
+    registry_path = in_cwd(registry)
+    if link_from_system:
+        log(f'linking {SYSTEM_REGISTRY}/* into {registry_path}/')
+        os.makedirs(registry_path, exist_ok=True)
+        crates = os.listdir(SYSTEM_REGISTRY) if os.path.isdir(SYSTEM_REGISTRY) else []
+        for c in crates:
+            target = os.path.join(registry_path, c)
+            if not os.path.islink(target):
+                os.symlink(os.path.join(SYSTEM_REGISTRY, c), target)
+    elif not os.path.exists(registry_path):
+        raise ValueError(f'non-existent registry: {registry}')
+
+    build_rustflags = prepare_rustflags(cratespec, registry_path, f'{host_gnu_type}-gcc', ldflags, link_from_system, extra_rustflags)
+    wasm_rustflags = prepare_rustflags(cratespec, registry_path, "rust-lld", ldflags, link_from_system, extra_rustflags)
+
     os.makedirs(cargo_home, exist_ok=True)
     with open(os.path.join(cargo_home, 'config.toml'), "w") as fp:
         fp.write("""[source.crates-io]
@@ -124,9 +131,13 @@ directory = "{0}"
 [build]
 rustflags = {1}
 
+
+[target.'cfg(target_family = "wasm")']
+rustflags = {2}
+
 [profile.release]
 debug = true
-""".format(registry_path, repr(rustflags)))
+""".format(registry_path, repr(build_rustflags), repr(wasm_rustflags)))
 
     return 0
 
@@ -184,11 +195,13 @@ def main(*args):
 
     nodoc = "nodoc" in build_options or "nodoc" in build_profiles
     nocheck = "nocheck" in build_options or "nocheck" in build_profiles
+    terse = "terse" in build_options
 
     # note this is actually the "build target" type, see rustc's README.Debian
     # for full details of the messed-up terminology here
     host_rust_type = os.getenv("DEB_HOST_RUST_TYPE", "")
     host_gnu_type = os.getenv("DEB_HOST_GNU_TYPE", "")
+    build_gnu_type = os.getenv("DEB_BUILD_GNU_TYPE", "")
 
     log(f'options = {build_options}, profiles = {build_profiles}, parallel = {parallel}, lto = {lto}')
     log(f'rust_type = {host_rust_type}, gnu_type = {host_gnu_type}')
@@ -213,16 +226,22 @@ def main(*args):
     newargs = []
     subcmd = None
     for a in args:
-        if (subcmd is None) and (a in ("build", "rustc", "doc", "test", "bench", "install")):
+        if (subcmd is None) and (a in ("build", "rustc", "doc", "test", "bench", "install", "cinstall", "cbuild", "ctest")):
             subcmd = a
-            newargs.extend(["-Zavoid-dev-deps", a, "--verbose", "--verbose"] +
-                parallel + ["--target", host_rust_type])
+            newargs.extend(["-Zavoid-dev-deps", a])
+            if not terse:
+                newargs.extend(["--verbose", "--verbose"])
+            # old cargo-c mishandled explicit --target, so only add it for cross builds for now!
+            if (a not in ("cbuild", "cinstall", "ctest")) or (host_gnu_type != build_gnu_type):
+                newargs.extend(parallel + ["--target", host_rust_type])
             if lto:
                 newargs.append("--config")
                 newargs.append(f"profile.release.lto={lto}")
         elif (subcmd is None) and (a == "clean"):
             subcmd = a
-            newargs.extend([a, "--verbose", "--verbose"])
+            newargs.extend([a])
+            if not terse:
+                newargs.extend(["--verbose", "--verbose"])
         else:
             newargs.append(a)
 

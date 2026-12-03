@@ -17,6 +17,7 @@ pub(crate) fn build_sysroot(
     bootstrap_host_compiler: &Compiler,
     rustup_toolchain_name: Option<&str>,
     target_triple: String,
+    panic_unwind_support: bool,
 ) -> Compiler {
     let _guard = LogGroup::guard("Build sysroot");
 
@@ -33,14 +34,7 @@ pub(crate) fn build_sysroot(
     let cg_clif_dylib_path = match cg_clif_dylib_src {
         CodegenBackend::Local(src_path) => {
             // Copy the backend
-            let cg_clif_dylib_path = if cfg!(windows) {
-                // Windows doesn't have rpath support, so the cg_clif dylib needs to be next to the
-                // binaries.
-                dist_dir.join("bin")
-            } else {
-                dist_dir.join("lib")
-            }
-            .join(src_path.file_name().unwrap());
+            let cg_clif_dylib_path = dist_dir.join("lib").join(src_path.file_name().unwrap());
             try_hard_link(src_path, &cg_clif_dylib_path);
             CodegenBackend::Local(cg_clif_dylib_path)
         }
@@ -55,10 +49,14 @@ pub(crate) fn build_sysroot(
         let mut build_cargo_wrapper_cmd = Command::new(&bootstrap_host_compiler.rustc);
         let wrapper_path = dist_dir.join(&wrapper_name);
         build_cargo_wrapper_cmd
-            .arg(dirs.source_dir.join("scripts").join(&format!("{wrapper}.rs")))
+            .arg(dirs.source_dir.join("scripts").join(format!("{wrapper}.rs")))
             .arg("-o")
             .arg(&wrapper_path)
-            .arg("-Cstrip=debuginfo");
+            .arg("-Cstrip=debuginfo")
+            .arg("--check-cfg=cfg(support_panic_unwind)");
+        if panic_unwind_support {
+            build_cargo_wrapper_cmd.arg("--cfg").arg("support_panic_unwind");
+        }
         if let Some(rustup_toolchain_name) = &rustup_toolchain_name {
             build_cargo_wrapper_cmd
                 .env("TOOLCHAIN_NAME", rustup_toolchain_name)
@@ -84,6 +82,7 @@ pub(crate) fn build_sysroot(
         bootstrap_host_compiler.clone(),
         &cg_clif_dylib_path,
         sysroot_kind,
+        panic_unwind_support,
     );
     host.install_into_sysroot(dist_dir);
 
@@ -98,23 +97,19 @@ pub(crate) fn build_sysroot(
             },
             &cg_clif_dylib_path,
             sysroot_kind,
+            panic_unwind_support,
         )
         .install_into_sysroot(dist_dir);
     }
 
-    let mut target_compiler = {
-        let rustc_clif = dist_dir.join(wrapper_base_name.replace("____", "rustc-clif"));
-        let rustdoc_clif = dist_dir.join(wrapper_base_name.replace("____", "rustdoc-clif"));
-
-        Compiler {
-            cargo: bootstrap_host_compiler.cargo.clone(),
-            rustc: rustc_clif.clone(),
-            rustdoc: rustdoc_clif.clone(),
-            rustflags: vec![],
-            rustdocflags: vec![],
-            triple: target_triple,
-            runner: vec![],
-        }
+    let mut target_compiler = Compiler {
+        cargo: bootstrap_host_compiler.cargo.clone(),
+        rustc: dist_dir.join(wrapper_base_name.replace("____", "rustc-clif")),
+        rustdoc: dist_dir.join(wrapper_base_name.replace("____", "rustdoc-clif")),
+        rustflags: vec![],
+        rustdocflags: vec![],
+        triple: target_triple,
+        runner: vec![],
     };
     if !is_native {
         target_compiler.set_cross_linker_and_runner();
@@ -145,20 +140,21 @@ impl SysrootTarget {
 
 static STDLIB_SRC: RelPath = RelPath::build("stdlib");
 static STANDARD_LIBRARY: CargoProject =
-    CargoProject::new(&RelPath::build("stdlib/library/sysroot"), "stdlib_target");
-static RTSTARTUP_SYSROOT: RelPath = RelPath::build("rtstartup");
+    CargoProject::new(RelPath::build("stdlib/library/sysroot"), "stdlib_target");
 
 fn build_sysroot_for_triple(
     dirs: &Dirs,
     compiler: Compiler,
     cg_clif_dylib_path: &CodegenBackend,
     sysroot_kind: SysrootKind,
+    panic_unwind_support: bool,
 ) -> SysrootTarget {
     match sysroot_kind {
-        SysrootKind::None => build_rtstartup(dirs, &compiler)
-            .unwrap_or(SysrootTarget { triple: compiler.triple, libs: vec![] }),
+        SysrootKind::None => SysrootTarget { triple: compiler.triple, libs: vec![] },
         SysrootKind::Llvm => build_llvm_sysroot_for_triple(compiler),
-        SysrootKind::Clif => build_clif_sysroot_for_triple(dirs, compiler, cg_clif_dylib_path),
+        SysrootKind::Clif => {
+            build_clif_sysroot_for_triple(dirs, compiler, cg_clif_dylib_path, panic_unwind_support)
+        }
     }
 }
 
@@ -180,10 +176,9 @@ fn build_llvm_sysroot_for_triple(compiler: Compiler) -> SysrootTarget {
         let file_name_str = file.file_name().unwrap().to_str().unwrap();
         if (file_name_str.contains("rustc_")
             && !file_name_str.contains("rustc_std_workspace_")
-            && !file_name_str.contains("rustc_demangle"))
-            || file_name_str.contains("chalk")
-            || file_name_str.contains("tracing")
-            || file_name_str.contains("regex")
+            && !file_name_str.contains("rustc_demangle")
+            && !file_name_str.contains("rustc_literal_escaper"))
+            || file_name_str.contains("LLVM")
         {
             // These are large crates that are part of the rustc-dev component and are not
             // necessary to run regular programs.
@@ -199,25 +194,28 @@ fn build_clif_sysroot_for_triple(
     dirs: &Dirs,
     mut compiler: Compiler,
     cg_clif_dylib_path: &CodegenBackend,
+    panic_unwind_support: bool,
 ) -> SysrootTarget {
     let mut target_libs = SysrootTarget { triple: compiler.triple.clone(), libs: vec![] };
-
-    if let Some(rtstartup_target_libs) = build_rtstartup(dirs, &compiler) {
-        rtstartup_target_libs.install_into_sysroot(&RTSTARTUP_SYSROOT.to_path(dirs));
-
-        target_libs.libs.extend(rtstartup_target_libs.libs);
-    }
 
     let build_dir = STANDARD_LIBRARY.target_dir(dirs).join(&compiler.triple).join("release");
 
     if !config::get_bool("keep_sysroot") {
-        // Cleanup the deps dir, but keep build scripts and the incremental cache for faster
-        // recompilation as they are not affected by changes in cg_clif.
-        ensure_empty_dir(&build_dir.join("deps"));
+        let sysroot_src_orig = get_default_sysroot(&compiler.rustc).join("lib/rustlib/src/rust");
+        assert!(sysroot_src_orig.exists());
+
+        apply_patches(dirs, "stdlib", &sysroot_src_orig, &STDLIB_SRC.to_path(dirs));
+
+        // Cleanup the build dir, but keep the incremental cache for faster
+        // recompilation as it is not affected by changes in cg_clif.
+        ensure_empty_dir(&build_dir.join("build"));
     }
 
     // Build sysroot
-    let mut rustflags = vec!["-Zforce-unstable-if-unmarked".to_owned(), "-Cpanic=abort".to_owned()];
+    let mut rustflags = vec!["-Zforce-unstable-if-unmarked".to_owned()];
+    if !panic_unwind_support {
+        rustflags.push("-Cpanic=abort".to_owned());
+    }
     match cg_clif_dylib_path {
         CodegenBackend::Local(path) => {
             rustflags.push(format!("-Zcodegen-backend={}", path.to_str().unwrap()));
@@ -226,9 +224,7 @@ fn build_clif_sysroot_for_triple(
             rustflags.push(format!("-Zcodegen-backend={name}"));
         }
     };
-    // Necessary for MinGW to find rsbegin.o and rsend.o
-    rustflags.push("--sysroot".to_owned());
-    rustflags.push(RTSTARTUP_SYSROOT.to_path(dirs).to_str().unwrap().to_owned());
+    rustflags.push("--sysroot=/dev/null".to_owned());
 
     // Incremental compilation by default disables mir inlining. This leads to both a decent
     // compile perf and a significant runtime perf regression. As such forcefully enable mir
@@ -237,28 +233,36 @@ fn build_clif_sysroot_for_triple(
 
     if let Some(prefix) = env::var_os("CG_CLIF_STDLIB_REMAP_PATH_PREFIX") {
         rustflags.push("--remap-path-prefix".to_owned());
-        rustflags.push(format!(
-            "{}={}",
-            STDLIB_SRC.to_path(dirs).to_str().unwrap(),
-            prefix.to_str().unwrap()
-        ));
+        rustflags.push(format!("library/={}/library", prefix.to_str().unwrap()));
     }
     compiler.rustflags.extend(rustflags);
     let mut build_cmd = STANDARD_LIBRARY.build(&compiler, dirs);
     build_cmd.arg("--release");
-    build_cmd.arg("--features").arg("backtrace panic-unwind compiler-builtins-no-f16-f128");
+    build_cmd.arg("--features").arg("backtrace panic-unwind");
     build_cmd.arg(format!("-Zroot-dir={}", STDLIB_SRC.to_path(dirs).display()));
+    build_cmd.arg("-Zno-embed-metadata");
+    build_cmd.arg("-Zbuild-dir-new-layout");
     build_cmd.env("CARGO_PROFILE_RELEASE_DEBUG", "true");
     build_cmd.env("__CARGO_DEFAULT_LIB_METADATA", "cg_clif");
     if compiler.triple.contains("apple") {
         build_cmd.env("CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO", "packed");
     }
+    // Use incr comp despite release mode unless incremental builds are explicitly disabled
+    if env::var_os("CARGO_BUILD_INCREMENTAL").is_none() {
+        build_cmd.env("CARGO_BUILD_INCREMENTAL", "true");
+    }
     spawn_and_wait(build_cmd);
 
-    for entry in fs::read_dir(build_dir.join("deps")).unwrap() {
+    for entry in fs::read_dir(build_dir.join("build"))
+        .unwrap()
+        .flat_map(|entry| entry.unwrap().path().read_dir().unwrap())
+        .map(|entry| entry.unwrap().path().join("out"))
+        .filter(|entry| entry.exists())
+        .flat_map(|entry| entry.read_dir().unwrap())
+    {
         let entry = entry.unwrap();
         if let Some(ext) = entry.path().extension() {
-            if ext == "rmeta" || ext == "d" || ext == "dSYM" || ext == "clif" {
+            if ext == "d" || ext == "dSYM" || ext == "clif" {
                 continue;
             }
         } else {
@@ -268,39 +272,4 @@ fn build_clif_sysroot_for_triple(
     }
 
     target_libs
-}
-
-fn build_rtstartup(dirs: &Dirs, compiler: &Compiler) -> Option<SysrootTarget> {
-    if !config::get_bool("keep_sysroot") {
-        let sysroot_src_orig = get_default_sysroot(&compiler.rustc).join("lib/rustlib/src/rust");
-        assert!(sysroot_src_orig.exists());
-
-        apply_patches(dirs, "stdlib", &sysroot_src_orig, &STDLIB_SRC.to_path(dirs));
-    }
-
-    if !compiler.triple.ends_with("windows-gnu") {
-        return None;
-    }
-
-    let rtstartup_sysroot = RTSTARTUP_SYSROOT.to_path(dirs);
-    ensure_empty_dir(&rtstartup_sysroot);
-
-    let rtstartup_src = STDLIB_SRC.to_path(dirs).join("library").join("rtstartup");
-    let mut target_libs = SysrootTarget { triple: compiler.triple.clone(), libs: vec![] };
-
-    for file in ["rsbegin", "rsend"] {
-        let obj = rtstartup_sysroot.join(format!("{file}.o"));
-        let mut build_rtstartup_cmd = Command::new(&compiler.rustc);
-        build_rtstartup_cmd
-            .arg("--target")
-            .arg(&compiler.triple)
-            .arg("--emit=obj")
-            .arg("-o")
-            .arg(&obj)
-            .arg(rtstartup_src.join(format!("{file}.rs")));
-        spawn_and_wait(build_rtstartup_cmd);
-        target_libs.libs.push(obj.clone());
-    }
-
-    Some(target_libs)
 }

@@ -21,6 +21,9 @@ OPTIONS
            Clean only the specified packages. This flag may be specified
            multiple times. See cargo-pkgid(1) for the SPEC format.
 
+       --workspace
+           Clean artifacts of the workspace members.
+
    Clean Options
        --dry-run
            Displays a summary of what would be deleted without deleting
@@ -45,11 +48,24 @@ OPTIONS
            target in the root of the workspace.
 
        --target triple
-           Clean for the given architecture. The default is the host
-           architecture. The general format of the triple is
-           <arch><sub>-<vendor>-<sys>-<abi>. Run rustc --print target-list for
-           a list of supported targets. This flag may be specified multiple
-           times.
+           Clean for the specified target architecture. Flag may be specified
+           multiple times. The default is the host architecture. The general
+           format of the triple is <arch><sub>-<vendor>-<sys>-<abi>.
+
+           Possible values:
+
+           o  Any supported target in rustc --print target-list.
+
+           o  "host-tuple", which will internally be substituted by the
+              host’s target. This can be particularly useful if you’re
+              cross-compiling some crates, and don’t want to specify your
+              host’s machine as a target (for instance, an xtask in a shared
+              project that may be worked on by many hosts).
+
+           o  A path to a custom target specification. See Custom Target Lookup
+              Path
+              <https://doc.rust-lang.org/rustc/targets/custom.html#custom-target-lookup-path>
+              for more information.
 
            This may also be specified with the build.target config value
            <https://doc.rust-lang.org/cargo/reference/config.html>.
@@ -122,21 +138,6 @@ OPTIONS
 
        --frozen
            Equivalent to specifying both --locked and --offline.
-
-       --lockfile-path PATH
-           Changes the path of the lockfile from the default
-           (<workspace_root>/Cargo.lock) to PATH. PATH must end with Cargo.lock
-           (e.g. --lockfile-path /tmp/temporary-lockfile/Cargo.lock). Note that
-           providing --lockfile-path will ignore existing lockfile at the
-           default path, and instead will either use the lockfile from PATH, or
-           write a new lockfile into the provided PATH if it doesn’t exist.
-           This flag can be used to run most commands in read-only directories,
-           writing lockfile into the provided PATH.
-
-           This option is only available on the nightly channel
-           <https://doc.rust-lang.org/book/appendix-07-nightly-rust.html> and
-           requires the -Z unstable-options flag to enable (see #14421
-           <https://github.com/rust-lang/cargo/issues/14421>).
 
    Common Options
        +toolchain

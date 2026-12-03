@@ -1,32 +1,170 @@
-use std::assert_matches::assert_matches;
-use std::fmt::Debug;
-use std::marker::PhantomData;
-
-use rustc_data_structures::stack::ensure_sufficient_stack;
 use rustc_infer::infer::InferCtxt;
 use rustc_infer::infer::at::At;
-use rustc_infer::traits::{FromSolverError, Obligation, TraitEngine};
+use rustc_infer::traits::solve::Goal;
+use rustc_infer::traits::{
+    FromSolverError, Normalized, Obligation, PredicateObligations, TraitEngine,
+};
 use rustc_middle::traits::ObligationCause;
 use rustc_middle::ty::{
-    self, FallibleTypeFolder, Ty, TyCtxt, TypeFoldable, TypeFolder, TypeSuperFoldable,
-    TypeVisitableExt, UniverseIndex,
+    self, Binder, Flags, Ty, TyCtxt, TypeFoldable, TypeFolder, TypeSuperFoldable, TypeVisitableExt,
+    UniverseIndex, Unnormalized,
 };
-use tracing::instrument;
+use rustc_next_trait_solver::normalize::NormalizationFolder;
+use rustc_next_trait_solver::solve::SolverDelegateEvalExt;
 
 use super::{FulfillmentCtxt, NextSolverError};
-use crate::error_reporting::InferCtxtErrorExt;
-use crate::error_reporting::traits::OverflowCause;
-use crate::traits::query::evaluate_obligation::InferCtxtExt;
-use crate::traits::{BoundVarReplacer, PlaceholderReplacer, ScrubbedTraitError};
+use crate::solve::{Certainty, SolverDelegate};
+use crate::traits::{BoundVarReplacer, ScrubbedTraitError};
+
+/// see `normalize_with_universes`.
+pub fn normalize<'tcx, T>(at: At<'_, 'tcx>, value: Unnormalized<'tcx, T>) -> Normalized<'tcx, T>
+where
+    T: TypeFoldable<TyCtxt<'tcx>>,
+{
+    normalize_with_universes(at, value, vec![])
+}
+
+/// Like `deeply_normalize`, but we handle ambiguity and inference variables in this routine.
+/// The behavior should be same as the old solver.
+/// For error, we return an infer var plus the failed obligation.
+/// For ambiguity, we have two cases:
+///   - has_escaping_bound_vars: return the original alias.
+///   - otherwise: return the normalized result. It can be (partially) inferred
+///     even if the evaluation result is ambiguous.
+fn normalize_with_universes<'tcx, T>(
+    at: At<'_, 'tcx>,
+    value: Unnormalized<'tcx, T>,
+    universes: Vec<Option<UniverseIndex>>,
+) -> Normalized<'tcx, T>
+where
+    T: TypeFoldable<TyCtxt<'tcx>>,
+{
+    let infcx = at.infcx;
+    let value = value.skip_normalization();
+    let value = infcx.resolve_vars_if_possible(value);
+    let original_value = value.clone();
+    let mut folder =
+        NormalizationFolder::new(infcx, universes.clone(), Default::default(), |alias_term| {
+            let delegate = <&SolverDelegate<'tcx>>::from(infcx);
+            let infer_term = delegate.next_term_var_of_kind(alias_term, at.cause.span);
+            let predicate = ty::PredicateKind::AliasRelate(
+                alias_term.into(),
+                infer_term.into(),
+                ty::AliasRelationDirection::Equate,
+            );
+            let goal = Goal::new(infcx.tcx, at.param_env, predicate);
+            let result = delegate.evaluate_root_goal(goal, at.cause.span, None)?;
+            let normalized = infcx.resolve_vars_if_possible(infer_term);
+            let stalled_goal = match result.certainty {
+                Certainty::Yes => None,
+                Certainty::Maybe { .. } => Some(infcx.resolve_vars_if_possible(result.goal)),
+            };
+            Ok((normalized, stalled_goal))
+        });
+    if let Ok(value) = value.try_fold_with(&mut folder) {
+        let obligations = folder
+            .stalled_goals()
+            .into_iter()
+            .map(|goal| {
+                Obligation::new(infcx.tcx, at.cause.clone(), goal.param_env, goal.predicate)
+            })
+            .collect();
+        Normalized { value, obligations }
+    } else {
+        let mut replacer = ReplaceAliasWithInfer { at, obligations: Default::default(), universes };
+        let value = original_value.fold_with(&mut replacer);
+        Normalized { value, obligations: replacer.obligations }
+    }
+}
+
+struct ReplaceAliasWithInfer<'me, 'tcx> {
+    at: At<'me, 'tcx>,
+    obligations: PredicateObligations<'tcx>,
+    universes: Vec<Option<UniverseIndex>>,
+}
+
+impl<'me, 'tcx> ReplaceAliasWithInfer<'me, 'tcx> {
+    fn term_to_infer(&mut self, alias_term: ty::Term<'tcx>) -> ty::Term<'tcx> {
+        let infcx = self.at.infcx;
+        let infer_term = infcx.next_term_var_of_kind(alias_term, self.at.cause.span);
+        let obligation = Obligation::new(
+            infcx.tcx,
+            self.at.cause.clone(),
+            self.at.param_env,
+            ty::PredicateKind::AliasRelate(
+                alias_term.into(),
+                infer_term.into(),
+                ty::AliasRelationDirection::Equate,
+            ),
+        );
+        self.obligations.push(obligation);
+        infer_term
+    }
+}
+
+impl<'me, 'tcx> TypeFolder<TyCtxt<'tcx>> for ReplaceAliasWithInfer<'me, 'tcx> {
+    fn cx(&self) -> TyCtxt<'tcx> {
+        self.at.infcx.tcx
+    }
+
+    fn fold_binder<T: TypeFoldable<TyCtxt<'tcx>>>(
+        &mut self,
+        t: Binder<'tcx, T>,
+    ) -> Binder<'tcx, T> {
+        self.universes.push(None);
+        let t = t.super_fold_with(self);
+        self.universes.pop();
+        t
+    }
+
+    fn fold_ty(&mut self, ty: Ty<'tcx>) -> Ty<'tcx> {
+        if !ty.has_aliases() {
+            return ty;
+        }
+
+        let ty = ty.super_fold_with(self);
+        let ty::Alias(..) = *ty.kind() else { return ty };
+
+        if ty.has_escaping_bound_vars() {
+            let (replaced, ..) =
+                BoundVarReplacer::replace_bound_vars(self.at.infcx, &mut self.universes, ty);
+            let _ = self.term_to_infer(replaced.into());
+            ty
+        } else {
+            self.term_to_infer(ty.into()).expect_type()
+        }
+    }
+
+    fn fold_const(&mut self, ct: ty::Const<'tcx>) -> ty::Const<'tcx> {
+        if !ct.has_aliases() {
+            return ct;
+        }
+
+        let ct = ct.super_fold_with(self);
+        let ty::ConstKind::Unevaluated(..) = ct.kind() else { return ct };
+
+        if ct.has_escaping_bound_vars() {
+            let (replaced, ..) =
+                BoundVarReplacer::replace_bound_vars(self.at.infcx, &mut self.universes, ct);
+            let _ = self.term_to_infer(replaced.into());
+            ct
+        } else {
+            self.term_to_infer(ct.into()).expect_const()
+        }
+    }
+}
 
 /// Deeply normalize all aliases in `value`. This does not handle inference and expects
 /// its input to be already fully resolved.
-pub fn deeply_normalize<'tcx, T, E>(at: At<'_, 'tcx>, value: T) -> Result<T, Vec<E>>
+pub fn deeply_normalize<'tcx, T, E>(
+    at: At<'_, 'tcx>,
+    value: Unnormalized<'tcx, T>,
+) -> Result<T, Vec<E>>
 where
     T: TypeFoldable<TyCtxt<'tcx>>,
     E: FromSolverError<'tcx, NextSolverError<'tcx>>,
 {
-    assert!(!value.has_escaping_bound_vars());
+    assert!(!value.as_ref().skip_normalization().has_escaping_bound_vars());
     deeply_normalize_with_skipped_universes(at, value, vec![])
 }
 
@@ -38,197 +176,64 @@ where
 /// `normalize_erasing_regions`, which skips binders as it walks through a type.
 pub fn deeply_normalize_with_skipped_universes<'tcx, T, E>(
     at: At<'_, 'tcx>,
-    value: T,
+    value: Unnormalized<'tcx, T>,
     universes: Vec<Option<UniverseIndex>>,
 ) -> Result<T, Vec<E>>
 where
     T: TypeFoldable<TyCtxt<'tcx>>,
     E: FromSolverError<'tcx, NextSolverError<'tcx>>,
 {
-    let fulfill_cx = FulfillmentCtxt::new(at.infcx);
-    let mut folder =
-        NormalizationFolder { at, fulfill_cx, depth: 0, universes, _errors: PhantomData };
+    let (value, coroutine_goals) =
+        deeply_normalize_with_skipped_universes_and_ambiguous_coroutine_goals(
+            at, value, universes,
+        )?;
+    assert_eq!(coroutine_goals, vec![]);
 
-    value.try_fold_with(&mut folder)
+    Ok(value)
 }
 
-struct NormalizationFolder<'me, 'tcx, E> {
-    at: At<'me, 'tcx>,
-    fulfill_cx: FulfillmentCtxt<'tcx, E>,
-    depth: usize,
+/// Deeply normalize all aliases in `value`. This does not handle inference and expects
+/// its input to be already fully resolved.
+///
+/// Additionally takes a list of universes which represents the binders which have been
+/// entered before passing `value` to the function. This is currently needed for
+/// `normalize_erasing_regions`, which skips binders as it walks through a type.
+///
+/// This returns a set of stalled obligations involving coroutines if the typing mode of
+/// the underlying infcx has any stalled coroutine def ids.
+pub fn deeply_normalize_with_skipped_universes_and_ambiguous_coroutine_goals<'tcx, T, E>(
+    at: At<'_, 'tcx>,
+    value: Unnormalized<'tcx, T>,
     universes: Vec<Option<UniverseIndex>>,
-    _errors: PhantomData<E>,
-}
-
-impl<'tcx, E> NormalizationFolder<'_, 'tcx, E>
+) -> Result<(T, Vec<Goal<'tcx, ty::Predicate<'tcx>>>), Vec<E>>
 where
+    T: TypeFoldable<TyCtxt<'tcx>>,
     E: FromSolverError<'tcx, NextSolverError<'tcx>>,
 {
-    fn normalize_alias_ty(&mut self, alias_ty: Ty<'tcx>) -> Result<Ty<'tcx>, Vec<E>> {
-        assert_matches!(alias_ty.kind(), ty::Alias(..));
+    let Normalized { value, obligations } = normalize_with_universes(at, value, universes);
 
-        let infcx = self.at.infcx;
-        let tcx = infcx.tcx;
-        let recursion_limit = tcx.recursion_limit();
-        if !recursion_limit.value_within_limit(self.depth) {
-            let ty::Alias(_, data) = *alias_ty.kind() else {
-                unreachable!();
-            };
-
-            self.at.infcx.err_ctxt().report_overflow_error(
-                OverflowCause::DeeplyNormalize(data.into()),
-                self.at.cause.span,
-                true,
-                |_| {},
-            );
-        }
-
-        self.depth += 1;
-
-        let new_infer_ty = infcx.next_ty_var(self.at.cause.span);
-        let obligation = Obligation::new(
-            tcx,
-            self.at.cause.clone(),
-            self.at.param_env,
-            ty::PredicateKind::AliasRelate(
-                alias_ty.into(),
-                new_infer_ty.into(),
-                ty::AliasRelationDirection::Equate,
-            ),
-        );
-
-        self.fulfill_cx.register_predicate_obligation(infcx, obligation);
-        let errors = self.fulfill_cx.select_all_or_error(infcx);
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
-        // Alias is guaranteed to be fully structurally resolved,
-        // so we can super fold here.
-        let ty = infcx.resolve_vars_if_possible(new_infer_ty);
-        let result = ty.try_super_fold_with(self)?;
-        self.depth -= 1;
-        Ok(result)
+    let mut fulfill_cx = FulfillmentCtxt::new(at.infcx);
+    for pred in obligations {
+        fulfill_cx.register_predicate_obligation(at.infcx, pred);
     }
 
-    fn normalize_unevaluated_const(
-        &mut self,
-        uv: ty::UnevaluatedConst<'tcx>,
-    ) -> Result<ty::Const<'tcx>, Vec<E>> {
-        let infcx = self.at.infcx;
-        let tcx = infcx.tcx;
-        let recursion_limit = tcx.recursion_limit();
-        if !recursion_limit.value_within_limit(self.depth) {
-            self.at.infcx.err_ctxt().report_overflow_error(
-                OverflowCause::DeeplyNormalize(uv.into()),
-                self.at.cause.span,
-                true,
-                |_| {},
-            );
-        }
-
-        self.depth += 1;
-
-        let new_infer_ct = infcx.next_const_var(self.at.cause.span);
-        let obligation =
-            Obligation::new(tcx, self.at.cause.clone(), self.at.param_env, ty::NormalizesTo {
-                alias: uv.into(),
-                term: new_infer_ct.into(),
-            });
-
-        let result = if infcx.predicate_may_hold(&obligation) {
-            self.fulfill_cx.register_predicate_obligation(infcx, obligation);
-            let errors = self.fulfill_cx.select_all_or_error(infcx);
-            if !errors.is_empty() {
-                return Err(errors);
-            }
-            let ct = infcx.resolve_vars_if_possible(new_infer_ct);
-            ct.try_fold_with(self)?
-        } else {
-            ty::Const::new_unevaluated(tcx, uv).try_super_fold_with(self)?
-        };
-
-        self.depth -= 1;
-        Ok(result)
-    }
-}
-
-impl<'tcx, E> FallibleTypeFolder<TyCtxt<'tcx>> for NormalizationFolder<'_, 'tcx, E>
-where
-    E: FromSolverError<'tcx, NextSolverError<'tcx>> + Debug,
-{
-    type Error = Vec<E>;
-
-    fn cx(&self) -> TyCtxt<'tcx> {
-        self.at.infcx.tcx
+    let errors = fulfill_cx.try_evaluate_obligations(at.infcx);
+    if !errors.is_empty() {
+        return Err(errors);
     }
 
-    fn try_fold_binder<T: TypeFoldable<TyCtxt<'tcx>>>(
-        &mut self,
-        t: ty::Binder<'tcx, T>,
-    ) -> Result<ty::Binder<'tcx, T>, Self::Error> {
-        self.universes.push(None);
-        let t = t.try_super_fold_with(self)?;
-        self.universes.pop();
-        Ok(t)
+    let stalled_coroutine_goals = fulfill_cx
+        .drain_stalled_obligations_for_coroutines(at.infcx)
+        .into_iter()
+        .map(|obl| obl.as_goal())
+        .collect();
+
+    let errors = fulfill_cx.collect_remaining_errors(at.infcx);
+    if !errors.is_empty() {
+        return Err(errors);
     }
 
-    #[instrument(level = "trace", skip(self), ret)]
-    fn try_fold_ty(&mut self, ty: Ty<'tcx>) -> Result<Ty<'tcx>, Self::Error> {
-        let infcx = self.at.infcx;
-        debug_assert_eq!(ty, infcx.shallow_resolve(ty));
-        if !ty.has_aliases() {
-            return Ok(ty);
-        }
-
-        let ty::Alias(..) = *ty.kind() else { return ty.try_super_fold_with(self) };
-
-        if ty.has_escaping_bound_vars() {
-            let (ty, mapped_regions, mapped_types, mapped_consts) =
-                BoundVarReplacer::replace_bound_vars(infcx, &mut self.universes, ty);
-            let result = ensure_sufficient_stack(|| self.normalize_alias_ty(ty))?;
-            Ok(PlaceholderReplacer::replace_placeholders(
-                infcx,
-                mapped_regions,
-                mapped_types,
-                mapped_consts,
-                &self.universes,
-                result,
-            ))
-        } else {
-            ensure_sufficient_stack(|| self.normalize_alias_ty(ty))
-        }
-    }
-
-    #[instrument(level = "trace", skip(self), ret)]
-    fn try_fold_const(&mut self, ct: ty::Const<'tcx>) -> Result<ty::Const<'tcx>, Self::Error> {
-        let infcx = self.at.infcx;
-        debug_assert_eq!(ct, infcx.shallow_resolve_const(ct));
-        if !ct.has_aliases() {
-            return Ok(ct);
-        }
-
-        let uv = match ct.kind() {
-            ty::ConstKind::Unevaluated(ct) => ct,
-            _ => return ct.try_super_fold_with(self),
-        };
-
-        if uv.has_escaping_bound_vars() {
-            let (uv, mapped_regions, mapped_types, mapped_consts) =
-                BoundVarReplacer::replace_bound_vars(infcx, &mut self.universes, uv);
-            let result = ensure_sufficient_stack(|| self.normalize_unevaluated_const(uv))?;
-            Ok(PlaceholderReplacer::replace_placeholders(
-                infcx,
-                mapped_regions,
-                mapped_types,
-                mapped_consts,
-                &self.universes,
-                result,
-            ))
-        } else {
-            ensure_sufficient_stack(|| self.normalize_unevaluated_const(uv))
-        }
-    }
+    Ok((value, stalled_coroutine_goals))
 }
 
 // Deeply normalize a value and return it
@@ -252,20 +257,32 @@ impl<'tcx> TypeFolder<TyCtxt<'tcx>> for DeeplyNormalizeForDiagnosticsFolder<'_, 
     }
 
     fn fold_ty(&mut self, ty: Ty<'tcx>) -> Ty<'tcx> {
-        deeply_normalize_with_skipped_universes(self.at, ty, vec![
-            None;
-            ty.outer_exclusive_binder()
-                .as_usize()
-        ])
-        .unwrap_or_else(|_: Vec<ScrubbedTraitError<'tcx>>| ty.super_fold_with(self))
+        let infcx = self.at.infcx;
+        let result: Result<_, Vec<ScrubbedTraitError<'tcx>>> = infcx.commit_if_ok(|_| {
+            deeply_normalize_with_skipped_universes_and_ambiguous_coroutine_goals(
+                self.at,
+                Unnormalized::new_wip(ty),
+                vec![None; ty.outer_exclusive_binder().as_usize()],
+            )
+        });
+        match result {
+            Ok((ty, _)) => ty,
+            Err(_) => ty.super_fold_with(self),
+        }
     }
 
     fn fold_const(&mut self, ct: ty::Const<'tcx>) -> ty::Const<'tcx> {
-        deeply_normalize_with_skipped_universes(self.at, ct, vec![
-            None;
-            ct.outer_exclusive_binder()
-                .as_usize()
-        ])
-        .unwrap_or_else(|_: Vec<ScrubbedTraitError<'tcx>>| ct.super_fold_with(self))
+        let infcx = self.at.infcx;
+        let result: Result<_, Vec<ScrubbedTraitError<'tcx>>> = infcx.commit_if_ok(|_| {
+            deeply_normalize_with_skipped_universes_and_ambiguous_coroutine_goals(
+                self.at,
+                Unnormalized::new_wip(ct),
+                vec![None; ct.outer_exclusive_binder().as_usize()],
+            )
+        });
+        match result {
+            Ok((ct, _)) => ct,
+            Err(_) => ct.super_fold_with(self),
+        }
     }
 }

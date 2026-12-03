@@ -17,6 +17,7 @@
     * [Continuous Integration](guide/continuous-integration.md)
     * [Publishing on crates.io](reference/publishing.md)
     * [Cargo Home](guide/cargo-home.md)
+    * [Optimizing Build Performance](guide/build-performance.md)
 
 * [Cargo Reference](reference/index.md)
     * [The Manifest Format](reference/manifest.md)
@@ -65,7 +66,6 @@
         * [cargo fix](commands/cargo-fix.md)
         * [cargo fmt](commands/cargo-fmt.md)
         * [cargo miri](commands/cargo-miri.md)
-        * [cargo report](commands/cargo-report.md)
         * [cargo run](commands/cargo-run.md)
         * [cargo rustc](commands/cargo-rustc.md)
         * [cargo rustdoc](commands/cargo-rustdoc.md)
@@ -94,8 +94,12 @@
         * [cargo package](commands/cargo-package.md)
         * [cargo publish](commands/cargo-publish.md)
         * [cargo yank](commands/cargo-yank.md)
+    * [Report Commands](commands/report-commands.md)
+        * [cargo report](commands/cargo-report.md)
+        * [cargo report future-incompatibilities](commands/cargo-report-future-incompatibilities.md)
     * [Deprecated and Removed](commands/deprecated-and-removed.md)
 
 * [FAQ](faq.md)
+* [Changelog](CHANGELOG.md)
 * [Appendix: Glossary](appendix/glossary.md)
 * [Appendix: Git Authentication](appendix/git-authentication.md)

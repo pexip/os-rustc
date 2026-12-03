@@ -34,7 +34,7 @@ The keys are:
   `/{crate}/{version}/download` is appended to the end.
 - `api`: This is the base URL for the web API. This key is optional, but if it
   is not specified, commands such as [`cargo publish`] will not work. The web
-  API is described below.
+  API is described below. This URL should not have a trailing slash.
 - `auth-required`: indicates whether this is a private registry that requires
   all operations to be authenticated including API requests, crate downloads
   and sparse index updates.
@@ -139,7 +139,7 @@ explaining the format of the entry.
             // https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html.
             "req": "^0.6",
             // Array of features (as strings) enabled for this dependency.
-            // May be omitted since Cargo 1.84.
+            // Since Cargo 1.84, defaults to `[]` if not specified.
             "features": ["i128_support"],
             // Boolean of whether or not this is an optional dependency.
             // Since Cargo 1.84, defaults to `false` if not specified.
@@ -169,7 +169,7 @@ explaining the format of the entry.
     "cksum": "d867001db0e2b6e0496f9fac96930e2d42233ecd3ca0413e0753d4c7695d289c",
     // Set of features defined for the package.
     // Each feature maps to an array of features or dependencies it enables.
-    // May be omitted since Cargo 1.84.
+    // Since Cargo 1.84, defaults to `{}` if not specified.
     "features": {
         "extras": ["rand/simd_support"]
     },
@@ -218,7 +218,20 @@ explaining the format of the entry.
     }
     // The minimal supported Rust version (optional)
     // This must be a valid version requirement without an operator (e.g. no `=`)
-    "rust_version": "1.60"
+    "rust_version": "1.60",
+    // The publish time of this package version (optional).
+    //
+    // The format is a subset of ISO8601:
+    // - `yyyy-mm-ddThh:mm:ssZ`
+    // - no fractional seconds
+    // - always `Z` for UTC timezone, no timezone offsets supported
+    // - fields are 0-padded
+    //
+    // Example: 2025-11-12T19:30:12Z
+    //
+    // This should be the original publish time and not changed on any status changes,
+    // like `yanked`.
+    "pubtime": "2025-11-12T19:30:12Z"
 }
 ```
 
@@ -294,7 +307,7 @@ can go to get a token.
 Registries that require authentication must set `auth-required: true` in `config.json`.
 
 #### Caching
-Cargo caches the crate metadata files, and captures the `ETag` or `Last-Modified` 
+Cargo caches the crate metadata files, and captures the `ETag` or `Last-Modified`
 HTTP header from the server for each entry. When refreshing crate metadata, Cargo
 sends the `If-None-Match` or `If-Modified-Since` header to allow the server to respond
 with HTTP 304 "Not Modified" if the local cache is valid, saving time and bandwidth.
@@ -312,7 +325,7 @@ or 451 "Unavailable For Legal Reasons" code.
 
 #### Sparse Limitations
 Since the URL of the registry is stored in the lockfile, it's not recommended to offer
-a registry with both protocols. Discussion about a transition plan is ongoing in issue 
+a registry with both protocols. Discussion about a transition plan is ongoing in issue
 [#10964]. The [crates.io] registry is an exception, since Cargo internally substitutes
 the equivalent git URL when the sparse protocol is used.
 

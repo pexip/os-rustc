@@ -1,18 +1,20 @@
 use cargo_platform::Platform;
 use semver::VersionReq;
-use serde::ser;
 use serde::Serialize;
+use serde::ser;
 use std::borrow::Cow;
 use std::fmt;
-use std::path::PathBuf;
+use std::fmt::{Display, Formatter};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::trace;
 
 use crate::core::compiler::{CompileKind, CompileTarget};
 use crate::core::{CliUnstable, Feature, Features, PackageId, SourceId, Summary};
+use crate::util::OptVersionReq;
+use crate::util::context::Definition;
 use crate::util::errors::CargoResult;
 use crate::util::interning::InternedString;
-use crate::util::OptVersionReq;
 
 /// Information about a dependency requested by a Cargo manifest.
 /// Cheap to copy.
@@ -126,7 +128,7 @@ impl Dependency {
                     return Err(anyhow::Error::new(err).context(format!(
                         "failed to parse the version requirement `{}` for dependency `{}`",
                         v, name,
-                    )))
+                    )));
                 }
             },
             None => (false, OptVersionReq::Any),
@@ -291,6 +293,18 @@ impl Dependency {
         self.inner.explicit_name_in_toml
     }
 
+    /// The keys to this entry in a `Cargo.toml` file
+    pub fn toml_path(&self) -> Vec<String> {
+        let mut path = Vec::new();
+        if let Some(platform) = self.platform() {
+            path.push("target".to_owned());
+            path.push(platform.to_string());
+        }
+        path.push(self.kind().kind_table().to_owned());
+        path.push((&*self.name_in_toml()).to_owned());
+        path
+    }
+
     pub fn set_kind(&mut self, kind: DepKind) -> &mut Dependency {
         if self.is_public() {
             // Setting 'public' only makes sense for normal dependencies
@@ -443,7 +457,7 @@ impl Dependency {
         Arc::make_mut(&mut self.inner).artifact = Some(artifact);
     }
 
-    pub(crate) fn artifact(&self) -> Option<&Artifact> {
+    pub fn artifact(&self) -> Option<&Artifact> {
         self.inner.artifact.as_ref()
     }
 
@@ -494,6 +508,7 @@ impl Artifact {
         artifacts: &[impl AsRef<str>],
         is_lib: bool,
         target: Option<&str>,
+        unstable_json: bool,
     ) -> CargoResult<Self> {
         let kinds = ArtifactKind::validate(
             artifacts
@@ -504,19 +519,21 @@ impl Artifact {
         Ok(Artifact {
             inner: Arc::new(kinds),
             is_lib,
-            target: target.map(ArtifactTarget::parse).transpose()?,
+            target: target
+                .map(|name| ArtifactTarget::parse(name, unstable_json))
+                .transpose()?,
         })
     }
 
-    pub(crate) fn kinds(&self) -> &[ArtifactKind] {
+    pub fn kinds(&self) -> &[ArtifactKind] {
         &self.inner
     }
 
-    pub(crate) fn is_lib(&self) -> bool {
+    pub fn is_lib(&self) -> bool {
         self.is_lib
     }
 
-    pub(crate) fn target(&self) -> Option<ArtifactTarget> {
+    pub fn target(&self) -> Option<ArtifactTarget> {
         self.target
     }
 }
@@ -534,10 +551,10 @@ pub enum ArtifactTarget {
 }
 
 impl ArtifactTarget {
-    pub fn parse(target: &str) -> CargoResult<ArtifactTarget> {
+    pub fn parse(target: &str, unstable_json: bool) -> CargoResult<ArtifactTarget> {
         Ok(match target {
             "target" => ArtifactTarget::BuildDependencyAssumeTarget,
-            name => ArtifactTarget::Force(CompileTarget::new(name)?),
+            name => ArtifactTarget::Force(CompileTarget::new(name, unstable_json)?),
         })
     }
 
@@ -632,8 +649,10 @@ impl ArtifactKind {
             _ => {
                 return kind
                     .strip_prefix("bin:")
-                    .map(|bin_name| ArtifactKind::SelectedBinary(InternedString::new(bin_name)))
-                    .ok_or_else(|| anyhow::anyhow!("'{}' is not a valid artifact specifier", kind))
+                    .map(|bin_name| ArtifactKind::SelectedBinary(bin_name.into()))
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("'{}' is not a valid artifact specifier", kind)
+                    });
             }
         })
     }
@@ -644,7 +663,9 @@ impl ArtifactKind {
                 .iter()
                 .any(|k| matches!(k, ArtifactKind::SelectedBinary(_)))
         {
-            anyhow::bail!("Cannot specify both 'bin' and 'bin:<name>' binary artifacts, as 'bin' selects all available binaries.");
+            anyhow::bail!(
+                "Cannot specify both 'bin' and 'bin:<name>' binary artifacts, as 'bin' selects all available binaries."
+            );
         }
         let mut kinds_without_dupes = kinds.clone();
         kinds_without_dupes.sort();
@@ -658,5 +679,31 @@ impl ArtifactKind {
             );
         }
         Ok(kinds)
+    }
+}
+
+/// Patch is a dependency override that knows where it has been defined.
+/// See [`PatchLocation`] for possible locations.
+#[derive(Clone, Debug)]
+pub struct Patch {
+    pub dep: Dependency,
+    pub loc: PatchLocation,
+}
+
+/// Place where a [`Patch`] has been defined.
+#[derive(Clone, Debug)]
+pub enum PatchLocation {
+    /// Defined in a manifest.
+    Manifest(PathBuf),
+    /// Defined in cargo configuration.
+    Config(Definition),
+}
+
+impl Display for PatchLocation {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            PatchLocation::Manifest(p) => Path::display(p).fmt(f),
+            PatchLocation::Config(def) => def.fmt(f),
+        }
     }
 }

@@ -1,105 +1,142 @@
 use std::io;
 use std::path::Path;
 
+use rustc_hir::attrs::CrateType;
 use rustc_macros::Diagnostic;
 use rustc_span::{Span, Symbol};
+use rustc_target::spec::TargetTuple;
 
 #[derive(Diagnostic)]
-#[diag(interface_ferris_identifier)]
-pub struct FerrisIdentifier {
+#[diag(
+    "`--crate-name` and `#[crate_name]` are required to match, but `{$crate_name}` != `{$attr_crate_name}`"
+)]
+pub(crate) struct CrateNameDoesNotMatch {
     #[primary_span]
-    pub spans: Vec<Span>,
-    #[suggestion(code = "ferris", applicability = "maybe-incorrect")]
-    pub first_span: Span,
+    pub(crate) span: Span,
+    pub(crate) crate_name: Symbol,
+    pub(crate) attr_crate_name: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_emoji_identifier)]
-pub struct EmojiIdentifier {
+#[diag("crate names cannot start with a `-`, but `{$crate_name}` has a leading hyphen")]
+pub(crate) struct CrateNameInvalid<'a> {
+    pub(crate) crate_name: &'a str,
+}
+
+#[derive(Diagnostic)]
+#[diag("Ferris cannot be used as an identifier")]
+pub(crate) struct FerrisIdentifier {
+    #[primary_span]
+    pub spans: Vec<Span>,
+    #[suggestion(
+        "try using their name instead",
+        code = "{ferris_fix}",
+        applicability = "maybe-incorrect"
+    )]
+    pub first_span: Span,
+    pub ferris_fix: &'static str,
+}
+
+#[derive(Diagnostic)]
+#[diag("identifiers cannot contain emoji: `{$ident}`")]
+pub(crate) struct EmojiIdentifier {
     #[primary_span]
     pub spans: Vec<Span>,
     pub ident: Symbol,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_mixed_bin_crate)]
-pub struct MixedBinCrate;
+#[diag("cannot mix `bin` crate type with others")]
+pub(crate) struct MixedBinCrate;
 
 #[derive(Diagnostic)]
-#[diag(interface_mixed_proc_macro_crate)]
-pub struct MixedProcMacroCrate;
+#[diag("cannot mix `proc-macro` crate type with others")]
+pub(crate) struct MixedProcMacroCrate;
 
 #[derive(Diagnostic)]
-#[diag(interface_error_writing_dependencies)]
-pub struct ErrorWritingDependencies<'a> {
+#[diag("error writing dependencies to `{$path}`: {$error}")]
+pub(crate) struct ErrorWritingDependencies<'a> {
     pub path: &'a Path,
     pub error: io::Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_input_file_would_be_overwritten)]
-pub struct InputFileWouldBeOverWritten<'a> {
+#[diag("the input file \"{$path}\" would be overwritten by the generated executable")]
+pub(crate) struct InputFileWouldBeOverWritten<'a> {
     pub path: &'a Path,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_generated_file_conflicts_with_directory)]
-pub struct GeneratedFileConflictsWithDirectory<'a> {
+#[diag(
+    "the generated executable for the input file \"{$input_path}\" conflicts with the existing directory \"{$dir_path}\""
+)]
+pub(crate) struct GeneratedFileConflictsWithDirectory<'a> {
     pub input_path: &'a Path,
     pub dir_path: &'a Path,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_temps_dir_error)]
-pub struct TempsDirError;
+#[diag("failed to find or create the directory specified by `--temps-dir`")]
+pub(crate) struct TempsDirError;
 
 #[derive(Diagnostic)]
-#[diag(interface_out_dir_error)]
-pub struct OutDirError;
+#[diag("failed to find or create the directory specified by `--out-dir`")]
+pub(crate) struct OutDirError;
 
 #[derive(Diagnostic)]
-#[diag(interface_cant_emit_mir)]
-pub struct CantEmitMIR {
-    pub error: io::Error,
-}
-
-#[derive(Diagnostic)]
-#[diag(interface_rustc_error_fatal)]
-pub struct RustcErrorFatal {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(interface_rustc_error_unexpected_annotation)]
-pub struct RustcErrorUnexpectedAnnotation {
-    #[primary_span]
-    pub span: Span,
-}
-
-#[derive(Diagnostic)]
-#[diag(interface_failed_writing_file)]
-pub struct FailedWritingFile<'a> {
+#[diag("failed to write file {$path}: {$error}\"")]
+pub(crate) struct FailedWritingFile<'a> {
     pub path: &'a Path,
     pub error: io::Error,
 }
 
 #[derive(Diagnostic)]
-#[diag(interface_proc_macro_crate_panic_abort)]
-pub struct ProcMacroCratePanicAbort;
+#[diag(
+    "building proc macro crate with `panic=abort` or `panic=immediate-abort` may crash the compiler should the proc-macro panic"
+)]
+pub(crate) struct ProcMacroCratePanicAbort;
 
 #[derive(Diagnostic)]
-#[diag(interface_multiple_output_types_adaption)]
-pub struct MultipleOutputTypesAdaption;
+#[diag(
+    "due to multiple output types requested, the explicitly specified output file name will be adapted for each output type"
+)]
+pub(crate) struct MultipleOutputTypesAdaption;
 
 #[derive(Diagnostic)]
-#[diag(interface_ignoring_extra_filename)]
-pub struct IgnoringExtraFilename;
+#[diag("ignoring -C extra-filename flag due to -o flag")]
+pub(crate) struct IgnoringExtraFilename;
 
 #[derive(Diagnostic)]
-#[diag(interface_ignoring_out_dir)]
-pub struct IgnoringOutDir;
+#[diag("ignoring --out-dir flag due to -o flag")]
+pub(crate) struct IgnoringOutDir;
 
 #[derive(Diagnostic)]
-#[diag(interface_multiple_output_types_to_stdout)]
-pub struct MultipleOutputTypesToStdout;
+#[diag("can't use option `-o` or `--emit` to write multiple output types to stdout")]
+pub(crate) struct MultipleOutputTypesToStdout;
+
+#[derive(Diagnostic)]
+#[diag(
+    "target feature `{$feature}` must be {$enabled} to ensure that the ABI of the current target can be implemented correctly"
+)]
+#[note(
+    "this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!"
+)]
+#[note("for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>")]
+pub(crate) struct AbiRequiredTargetFeature<'a> {
+    pub feature: &'a str,
+    pub enabled: &'a str,
+}
+
+#[derive(Diagnostic)]
+#[diag("dropping unsupported crate type `{$crate_type}` for codegen backend `{$codegen_backend}`")]
+pub(crate) struct UnsupportedCrateTypeForCodegenBackend {
+    pub(crate) crate_type: CrateType,
+    pub(crate) codegen_backend: &'static str,
+}
+
+#[derive(Diagnostic)]
+#[diag("dropping unsupported crate type `{$crate_type}` for target `{$target_triple}`")]
+pub(crate) struct UnsupportedCrateTypeForTarget<'a> {
+    pub(crate) crate_type: CrateType,
+    pub(crate) target_triple: &'a TargetTuple,
+}

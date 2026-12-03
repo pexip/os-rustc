@@ -2,10 +2,12 @@ use crate::cli;
 use crate::command_prelude::*;
 use anyhow::{bail, format_err};
 use cargo::core::dependency::DepKind;
-use cargo::ops::tree::{self, DisplayDepth, EdgeKind};
 use cargo::ops::Packages;
-use cargo::util::print_available_packages;
+use cargo::ops::tree::{self, DisplayDepth, EdgeKind};
 use cargo::util::CargoResult;
+use cargo::util::print_available_packages;
+use cargo_util_terminal::report::Level;
+use clap_complete::ArgValueCandidates;
 use std::collections::HashSet;
 use std::str::FromStr;
 
@@ -20,14 +22,21 @@ pub fn cli() -> Command {
         .arg_silent_suggestion()
         .arg(flag("no-dev-dependencies", "Deprecated, use -e=no-dev instead").hide(true))
         .arg(
-            multi_opt(
-                "edges",
-                "KINDS",
-                "The kinds of dependencies to display \
-                 (features, normal, build, dev, all, \
-                 no-normal, no-build, no-dev, no-proc-macro)",
-            )
-            .short('e'),
+            multi_opt("edges", "KINDS", "The kinds of dependencies to display")
+                .short('e')
+                .value_delimiter(',')
+                .value_parser([
+                    "all",
+                    "normal",
+                    "build",
+                    "dev",
+                    "features",
+                    "public",
+                    "no-normal",
+                    "no-build",
+                    "no-dev",
+                    "no-proc-macro",
+                ]),
         )
         .arg(
             optional_multi_opt(
@@ -35,13 +44,21 @@ pub fn cli() -> Command {
                 "SPEC",
                 "Invert the tree direction and focus on the given package",
             )
-            .short('i'),
+            .short('i')
+            .add(clap_complete::ArgValueCandidates::new(
+                get_pkg_id_spec_candidates,
+            )),
         )
-        .arg(multi_opt(
-            "prune",
-            "SPEC",
-            "Prune the given package from the display of the dependency tree",
-        ))
+        .arg(
+            multi_opt(
+                "prune",
+                "SPEC",
+                "Prune the given package from the display of the dependency tree",
+            )
+            .add(clap_complete::ArgValueCandidates::new(
+                get_pkg_id_spec_candidates,
+            )),
+        )
         .arg(opt("depth", "Maximum display depth of the dependency tree").value_name("DEPTH"))
         .arg(flag("no-indent", "Deprecated, use --prefix=none instead").hide(true))
         .arg(flag("prefix-depth", "Deprecated, use --prefix=depth instead").hide(true))
@@ -87,17 +104,18 @@ pub fn cli() -> Command {
             "Package to be used as the root of the tree",
             "Display the tree for all packages in the workspace",
             "Exclude specific workspace members",
+            ArgValueCandidates::new(get_pkg_id_spec_candidates),
         )
         .arg_features()
         .arg(flag("all-targets", "Deprecated, use --target=all instead").hide(true))
-        .arg_target_triple(
+        .arg_target_triple_with_candidates(
             "Filter dependencies matching the given target-triple (default host platform). \
             Pass `all` to include all targets.",
+            ArgValueCandidates::new(get_target_triples_with_all),
         )
         .arg_manifest_path()
-        .arg_lockfile_path()
         .after_help(color_print::cstr!(
-            "Run `<cyan,bold>cargo help tree</>` for more detailed information.\n"
+            "Run `<bright-cyan,bold>cargo help tree</>` for more detailed information.\n"
         ))
 }
 
@@ -141,10 +159,16 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
 
     let no_dedupe = args.flag("no-dedupe") || args.flag("all");
     if args.flag("all") {
-        gctx.shell().warn(
-            "The `cargo tree` --all flag has been changed to --no-dedupe, \
-             and may be removed in a future version.\n\
-             If you are looking to display all workspace members, use the --workspace flag.",
+        gctx.shell().print_report(
+            &[Level::WARNING
+                .secondary_title(
+                    "the `cargo tree` --all flag has been changed to --no-dedupe, \
+                    and may be removed in a future version",
+                )
+                .element(Level::HELP.message(
+                    "if you are looking to display all workspace members, use the --workspace flag",
+                ))],
+            false,
         )?;
     }
 
@@ -157,7 +181,7 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
     };
     let target = tree::Target::from_cli(targets);
 
-    let (edge_kinds, no_proc_macro) = parse_edge_kinds(gctx, args)?;
+    let (edge_kinds, no_proc_macro, public) = parse_edge_kinds(gctx, args)?;
     let graph_features = edge_kinds.contains(&EdgeKind::Feature);
 
     let pkgs_to_prune = args._values_of("prune");
@@ -180,19 +204,18 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
             }
             _ => {
                 return Err(format_err!(
-                    "The `-i` flag requires a package name.\n\
-\n\
-The `-i` flag is used to inspect the reverse dependencies of a specific\n\
-package. It will invert the tree and display the packages that depend on the\n\
-given package.\n\
-\n\
-Note that in a workspace, by default it will only display the package's\n\
-reverse dependencies inside the tree of the workspace member in the current\n\
-directory. The --workspace flag can be used to extend it so that it will show\n\
-the package's reverse dependencies across the entire workspace. The -p flag\n\
-can be used to display the package's reverse dependencies only with the\n\
-subtree of the package given to -p.\n\
-"
+                    r#"a package name is required for `-i` but none was supplied
+
+note: `-p <spec> -i` is not supported; pass the package name to `-i` directly.
+
+help: to inspect the reverse dependencies of a specific package, pass the name directly to `-i`:
+
+    cargo tree -i <spec>
+
+help: if you are in a workspace and want to search across all members, use:
+
+    cargo tree --workspace -i <spec>
+"#
                 )
                 .into());
             }
@@ -230,6 +253,7 @@ subtree of the package given to -p.\n\
         graph_features,
         display_depth,
         no_proc_macro,
+        public,
     };
 
     if opts.graph_features && opts.duplicates {
@@ -246,16 +270,24 @@ subtree of the package given to -p.\n\
 fn parse_edge_kinds(
     gctx: &GlobalContext,
     args: &ArgMatches,
-) -> CargoResult<(HashSet<EdgeKind>, bool)> {
-    let (kinds, no_proc_macro) = {
+) -> CargoResult<(HashSet<EdgeKind>, bool, bool)> {
+    let (kinds, no_proc_macro, public) = {
         let mut no_proc_macro = false;
+        let mut public = false;
         let mut kinds = args.get_many::<String>("edges").map_or_else(
             || Vec::new(),
             |es| {
-                es.flat_map(|e| e.split(','))
+                es.map(|e| e.as_str())
                     .filter(|e| {
-                        no_proc_macro = *e == "no-proc-macro";
-                        !no_proc_macro
+                        if *e == "no-proc-macro" {
+                            no_proc_macro = true;
+                            false
+                        } else if *e == "public" {
+                            public = true;
+                            false
+                        } else {
+                            true
+                        }
                     })
                     .collect()
             },
@@ -271,7 +303,11 @@ fn parse_edge_kinds(
             kinds.extend(&["normal", "build", "dev"]);
         }
 
-        (kinds, no_proc_macro)
+        if public && !gctx.cli_unstable().unstable_options {
+            anyhow::bail!("`--edges public` requires `-Zunstable-options`");
+        }
+
+        (kinds, no_proc_macro, public)
     };
 
     let mut result = HashSet::new();
@@ -279,15 +315,6 @@ fn parse_edge_kinds(
         result.insert(EdgeKind::Dep(DepKind::Normal));
         result.insert(EdgeKind::Dep(DepKind::Build));
         result.insert(EdgeKind::Dep(DepKind::Development));
-    };
-    let unknown = |k| {
-        bail!(
-            "unknown edge kind `{}`, valid values are \
-                \"normal\", \"build\", \"dev\", \
-                \"no-normal\", \"no-build\", \"no-dev\", \"no-proc-macro\", \
-                \"features\", or \"all\"",
-            k
-        )
     };
     if kinds.iter().any(|k| k.starts_with("no-")) {
         insert_defaults(&mut result);
@@ -305,10 +332,10 @@ fn parse_edge_kinds(
                         kind
                     )
                 }
-                k => return unknown(k),
+                _ => unreachable!("`{kind}` was validated by clap"),
             };
         }
-        return Ok((result, no_proc_macro));
+        return Ok((result, no_proc_macro, public));
     }
     for kind in &kinds {
         match *kind {
@@ -328,11 +355,11 @@ fn parse_edge_kinds(
             "dev" => {
                 result.insert(EdgeKind::Dep(DepKind::Development));
             }
-            k => return unknown(k),
+            _ => unreachable!("`{kind}` was validated by clap"),
         }
     }
     if kinds.len() == 1 && kinds[0] == "features" {
         insert_defaults(&mut result);
     }
-    Ok((result, no_proc_macro))
+    Ok((result, no_proc_macro, public))
 }

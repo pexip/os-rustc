@@ -1,37 +1,29 @@
+r[items.generics]
 # Generic parameters
 
-r[items.generics]
-
 r[items.generics.syntax]
-> **<sup>Syntax</sup>**\
-> _GenericParams_ :\
-> &nbsp;&nbsp; &nbsp;&nbsp; `<` `>`\
-> &nbsp;&nbsp;  | `<` (_GenericParam_ `,`)<sup>\*</sup> _GenericParam_ `,`<sup>?</sup> `>`
->
-> _GenericParam_ :\
-> &nbsp;&nbsp; [_OuterAttribute_]<sup>\*</sup> ( _LifetimeParam_ | _TypeParam_ | _ConstParam_ )
->
-> _LifetimeParam_ :\
-> &nbsp;&nbsp; [_Lifetime_]&nbsp;( `:` [_LifetimeBounds_] )<sup>?</sup>
->
-> _TypeParam_ :\
-> &nbsp;&nbsp; [IDENTIFIER]&nbsp;( `:` [_TypeParamBounds_]<sup>?</sup> )<sup>?</sup> ( `=` [_Type_] )<sup>?</sup>
->
-> _ConstParam_:\
-> &nbsp;&nbsp; `const` [IDENTIFIER] `:` [_Type_] ( `=` _[Block][block]_ | [IDENTIFIER] | -<sup>?</sup>[LITERAL] )<sup>?</sup>
+```grammar,items
+GenericParams -> `<` ( GenericParam (`,` GenericParam)* `,`? )? `>`
+
+GenericParam -> OuterAttribute* ( LifetimeParam | TypeParam | ConstParam )
+
+LifetimeParam -> Lifetime ( `:` LifetimeBounds )?
+
+TypeParam -> IDENTIFIER ( `:` Bounds? )? ( `=` Type )?
+
+ConstParam ->
+    `const` IDENTIFIER `:` Type
+    ( `=` ( BlockExpression | IDENTIFIER | `-`?LiteralExpression ) )?
+```
 
 r[items.generics.syntax.intro]
-[Functions], [type aliases], [structs], [enumerations], [unions], [traits], and
-[implementations] may be *parameterized* by types, constants, and lifetimes. These
-parameters are listed in angle <span class="parenthetical">brackets (`<...>`)</span>,
-usually immediately after the name of the item and before its definition. For
-implementations, which don't have a name, they come directly after `impl`.
+[Functions], [type aliases], [structs], [enumerations], [unions], [traits], and [implementations] may be *parameterized* by types, constants, and lifetimes. These parameters are listed in angle <span class="parenthetical">brackets (`<...>`)</span>, usually immediately after the name of the item and before its definition. For implementations, which don't have a name, they come directly after `impl`.
 
 r[items.generics.syntax.decl-order]
 The order of generic parameters is restricted to lifetime parameters and then type and const parameters intermixed.
 
 r[items.generics.syntax.duplicate-params]
-The same parameter name may not be declared more than once in a _GenericParams_ list.
+The same parameter name may not be declared more than once in a [GenericParams] list.
 
 Some examples of items with type, const, and lifetime parameters:
 
@@ -44,22 +36,16 @@ struct EitherOrderWorks<const N: bool, U>(U);
 ```
 
 r[items.generics.syntax.scope]
-Generic parameters are in scope within the item definition where they are
-declared. They are not in scope for items declared within the body of a
-function as described in [item declarations].
-See [generic parameter scopes] for more details.
+Generic parameters are in scope within the item definition where they are declared. They are not in scope for items declared within the body of a function as described in [item declarations]. See [generic parameter scopes] for more details.
 
 r[items.generics.builtin-generic-types]
-[References], [raw pointers], [arrays], [slices], [tuples], and
-[function pointers] have lifetime or type parameters as well, but are not
-referred to with path syntax.
+[References], [raw pointers], [arrays], [slices], [tuples], and [function pointers] have lifetime or type parameters as well, but are not referred to with path syntax.
 
 r[items.generics.invalid-lifetimes]
-`'_` and `'_static` are not valid lifetime parameters.
-
-### Const generics
+`'_` and `'static` are not valid lifetime parameter names.
 
 r[items.generics.const]
+### Const generics
 
 r[items.generics.const.intro]
 *Const generic parameters* allow items to be generic over constant values.
@@ -68,21 +54,14 @@ r[items.generics.const.namespace]
 The const identifier introduces a name in the [value namespace] for the constant parameter, and all instances of the item must be instantiated with a value of the given type.
 
 r[items.generics.const.allowed-types]
-The only allowed types of const parameters are `u8`, `u16`, `u32`, `u64`, `u128`, `usize`,
-`i8`, `i16`, `i32`, `i64`, `i128`, `isize`, `char` and `bool`.
+The only allowed types of const parameters are `u8`, `u16`, `u32`, `u64`, `u128`, `usize`, `i8`, `i16`, `i32`, `i64`, `i128`, `isize`, `char` and `bool`.
 
-r[items.generics.const.usage]
-Const parameters can be used anywhere a [const item] can be used, with the
-exception that when used in a [type] or [array repeat expression], it must be
-standalone (as described below). That is, they are allowed in the following
-places:
+r[items.generics.const.use]
+Const parameters can be used anywhere a [const item] can be used, with the exception that when used in a [type] or [array repeat expression], it must be standalone (as described below). That is, they are allowed in the following places:
 
-1. As an applied const to any type which forms a part of the signature of the
-   item in question.
-2. As part of a const expression used to define an [associated const], or as a
-   parameter to an [associated type].
-3. As a value in any runtime expression in the body of any functions in the
-   item.
+1. As an applied const to any type which forms a part of the signature of the item in question.
+2. As part of a const expression used to define an [associated const], or as a parameter to an [associated type].
+3. As a value in any runtime expression in the body of any functions in the item.
 4. As a parameter to any type used in the body of any functions in the item.
 5. As a part of the type of any fields in the item.
 
@@ -130,11 +109,7 @@ fn foo<const N: usize>() {
 ```
 
 r[items.generics.const.standalone]
-As a further restriction, const parameters may only appear as a standalone
-argument inside of a [type] or [array repeat expression]. In those contexts,
-they may only be used as a single segment [path expression], possibly inside a
-[block] (such as `N` or `{N}`). That is, they cannot be combined with other
-expressions.
+As a further restriction, const parameters may only appear as a standalone argument inside of a [type] or [array repeat expression]. In those contexts, they may only be used as a single segment [path expression], possibly inside a [block] (such as `N` or `{N}`). That is, they cannot be combined with other expressions.
 
 ```rust,compile_fail
 // Examples where const parameters may not be used.
@@ -151,39 +126,61 @@ r[items.generics.const.argument]
 A const argument in a [path] specifies the const value to use for that item.
 
 r[items.generics.const.argument.const-expr]
-The argument must be a [const expression] of the type ascribed to the const
-parameter. The const expression must be a [block expression][block]
-(surrounded with braces) unless it is a single path segment (an [IDENTIFIER])
-or a [literal] (with a possibly leading `-` token).
+The argument must either be an [inferred const] or be a [const expression] of the type ascribed to the const parameter. The const expression must be a [block expression][block] (surrounded with braces) unless it is a single path segment (an [IDENTIFIER]) or a [literal] (with a possibly leading `-` token).
 
-> **Note**: This syntactic restriction is necessary to avoid requiring
-> infinite lookahead when parsing an expression inside of a type.
+> [!NOTE]
+> This syntactic restriction is necessary to avoid requiring infinite lookahead when parsing an expression inside of a type.
 
 ```rust
-fn double<const N: i32>() {
-    println!("doubled: {}", N * 2);
-}
+struct S<const N: i64>;
+const C: i64 = 1;
+fn f<const N: i64>() -> S<N> { S }
 
-const SOME_CONST: i32 = 12;
+let _ = f::<1>(); // Literal.
+let _ = f::<-1>(); // Negative literal.
+let _ = f::<{ 1 + 2 }>(); // Constant expression.
+let _ = f::<C>(); // Single segment path.
+let _ = f::<{ C + 1 }>(); // Constant expression.
+let _: S<1> = f::<_>(); // Inferred const.
+let _: S<1> = f::<(((_)))>(); // Inferred const.
+```
 
-fn example() {
-    // Example usage of a const argument.
-    double::<9>();
-    double::<-123>();
-    double::<{7 + 8}>();
-    double::<SOME_CONST>();
-    double::<{ SOME_CONST + 5 }>();
+> [!NOTE]
+> In a generic argument list, an [inferred const] is parsed as an [inferred type][InferredType] but then semantically treated as a separate kind of [const generic argument].
+
+r[items.generics.const.inferred]
+Where a const argument is expected, an `_` (optionally surrounded by any number of matching parentheses), called the *inferred const* ([path rules][paths.expr.complex-const-params], [array expression rules][expr.array.length-restriction]), can be used instead. This asks the compiler to infer the const argument if possible based on surrounding information.
+
+```rust
+fn make_buf<const N: usize>() -> [u8; N] {
+    [0; _]
+    //  ^ Infers `N`.
 }
+let _: [u8; 1024] = make_buf::<_>();
+//                             ^ Infers `1024`.
+```
+
+> [!NOTE]
+> An [inferred const] is not semantically an [expression][Expression] and so is not accepted within braces.
+>
+> ```rust,compile_fail
+> fn f<const N: usize>() -> [u8; N] { [0; _] }
+> let _: [_; 1] = f::<{ _ }>();
+> //                    ^ ERROR `_` not allowed here
+> ```
+
+r[items.generics.const.inferred.constraint]
+The inferred const cannot be used in item signatures.
+
+```rust,compile_fail
+fn f<const N: usize>(x: [u8; N]) -> [u8; _] { x }
+//                                       ^ ERROR not allowed
 ```
 
 r[items.generics.const.type-ambiguity]
-When there is ambiguity if a generic argument could be resolved as either a
-type or const argument, it is always resolved as a type. Placing the argument
-in a block expression can force it to be interpreted as a const argument.
+When there is ambiguity if a generic argument could be resolved as either a type or const argument, it is always resolved as a type. Placing the argument in a block expression can force it to be interpreted as a const argument.
 
-<!-- TODO: Rewrite the paragraph above to be in terms of namespaces, once
-    namespaces are introduced, and it is clear which namespace each parameter
-    lives in. -->
+<!-- TODO: Rewrite the paragraph above to be in terms of namespaces, once namespaces are introduced, and it is clear which namespace each parameter lives in. -->
 
 ```rust,compile_fail
 type N = u32;
@@ -196,9 +193,7 @@ fn bar<const N: usize>() -> Foo<{ N }> { todo!() } // ok
 ```
 
 r[items.generics.const.variance]
-Unlike type and lifetime parameters, const parameters can be declared without
-being used inside of a parameterized item, with the exception of
-implementations as described in [generic implementations]:
+Unlike type and lifetime parameters, const parameters can be declared without being used inside of a parameterized item, with the exception of implementations as described in [generic implementations]:
 
 ```rust,compile_fail
 // ok
@@ -213,11 +208,7 @@ impl<const N: usize> Unconstrained {}
 ```
 
 r[items.generics.const.exhaustiveness]
-When resolving a trait bound obligation, the exhaustiveness of all
-implementations of const parameters is not considered when determining if the
-bound is satisfied. For example, in the following, even though all possible
-const values for the `bool` type are implemented, it is still an error that
-the trait bound is not satisfied:
+When resolving a trait bound obligation, the exhaustiveness of all implementations of const parameters is not considered when determining if the bound is satisfied. For example, in the following, even though all possible const values for the `bool` type are implemented, it is still an error that the trait bound is not satisfied:
 
 ```rust,compile_fail
 struct Foo<const B: bool>;
@@ -232,33 +223,27 @@ fn generic<const B: bool>() {
 }
 ```
 
+r[items.generics.where]
 ## Where clauses
 
-r[items.generics.where]
-
 r[items.generics.where.syntax]
-> **<sup>Syntax</sup>**\
-> _WhereClause_ :\
-> &nbsp;&nbsp; `where` ( _WhereClauseItem_ `,` )<sup>\*</sup> _WhereClauseItem_ <sup>?</sup>
->
-> _WhereClauseItem_ :\
-> &nbsp;&nbsp; &nbsp;&nbsp; _LifetimeWhereClauseItem_\
-> &nbsp;&nbsp; | _TypeBoundWhereClauseItem_
->
-> _LifetimeWhereClauseItem_ :\
-> &nbsp;&nbsp; [_Lifetime_] `:` [_LifetimeBounds_]
->
-> _TypeBoundWhereClauseItem_ :\
-> &nbsp;&nbsp; [_ForLifetimes_]<sup>?</sup> [_Type_] `:` [_TypeParamBounds_]<sup>?</sup>
+```grammar,items
+WhereClause -> `where` ( WhereClauseItem `,` )* WhereClauseItem?
+
+WhereClauseItem ->
+      LifetimeWhereClauseItem
+    | TypeBoundWhereClauseItem
+
+LifetimeWhereClauseItem -> Lifetime `:` LifetimeBounds
+
+TypeBoundWhereClauseItem -> ForLifetimes? Type `:` Bounds?
+```
 
 r[items.generics.where.intro]
-*Where clauses* provide another way to specify bounds on type and lifetime
-parameters as well as a way to specify bounds on types that aren't type
-parameters.
+*Where clauses* provide another way to specify bounds on type and lifetime parameters as well as a way to specify bounds on types that aren't type parameters.
 
 r[items.generics.where.higher-ranked-lifetimes]
-The `for` keyword can be used to introduce [higher-ranked lifetimes]. It only
-allows [_LifetimeParam_] parameters.
+The `for` keyword can be used to introduce [higher-ranked lifetimes]. It only allows [LifetimeParam] parameters.
 
 ```rust
 struct A<T>
@@ -272,16 +257,12 @@ where
 }
 ```
 
+r[items.generics.attributes]
 ## Attributes
 
-r[items.generics.attributes]
+Generic lifetime and type parameters allow [attributes] on them. There are no built-in attributes that do anything in this position, although custom derive attributes may give meaning to it.
 
-Generic lifetime and type parameters allow [attributes] on them. There are no
-built-in attributes that do anything in this position, although custom derive
-attributes may give meaning to it.
-
-This example shows using a custom derive attribute to modify the meaning of a
-generic parameter.
+This example shows using a custom derive attribute to modify the meaning of a generic parameter.
 
 <!-- ignore: requires proc macro derive -->
 ```rust,ignore
@@ -293,16 +274,6 @@ struct Foo<#[my_flexible_clone(unbounded)] H> {
 }
 ```
 
-[IDENTIFIER]: ../identifiers.md
-
-[_ForLifetimes_]: ../trait-bounds.md#higher-ranked-trait-bounds
-[_LifetimeParam_]: #generic-parameters
-[_LifetimeBounds_]: ../trait-bounds.md
-[_Lifetime_]: ../trait-bounds.md
-[_OuterAttribute_]: ../attributes.md
-[_Type_]: ../types.md#type-expressions
-[_TypeParamBounds_]: ../trait-bounds.md
-
 [array repeat expression]: ../expressions/array-expr.md
 [arrays]: ../types/array.md
 [slices]: ../types/slice.md
@@ -312,6 +283,7 @@ struct Foo<#[my_flexible_clone(unbounded)] H> {
 [block]: ../expressions/block-expr.md
 [const contexts]: ../const_eval.md#const-context
 [const expression]: ../const_eval.md#constant-expressions
+[const generic argument]: items.generics.const.argument
 [const item]: constant-items.md
 [enumerations]: enumerations.md
 [functions]: functions.md
@@ -320,6 +292,7 @@ struct Foo<#[my_flexible_clone(unbounded)] H> {
 [generic parameter scopes]: ../names/scopes.md#generic-parameter-scopes
 [higher-ranked lifetimes]: ../trait-bounds.md#higher-ranked-trait-bounds
 [implementations]: implementations.md
+[inferred const]: items.generics.const.inferred
 [item declarations]: ../statements.md#item-declarations
 [item]: ../items.md
 [literal]: ../expressions/literal-expr.md

@@ -8,14 +8,14 @@ Forwarded: not-needed
  1 file changed, 1 insertion(+)
 
 diff --git a/src/bootstrap/src/core/build_steps/dist.rs b/src/bootstrap/src/core/build_steps/dist.rs
-index 34e6a1e..658e73c 100644
+index 360b841..eea52cb 100644
 --- a/src/bootstrap/src/core/build_steps/dist.rs
 +++ b/src/bootstrap/src/core/build_steps/dist.rs
-@@ -79,6 +79,7 @@ impl Step for Docs {
-         tarball.set_product_name("Rust Documentation");
+@@ -100,6 +100,7 @@ impl Step for Docs {
          tarball.add_bulk_dir(builder.doc_out(host), dest);
-         tarball.add_file(builder.src.join("src/doc/robots.txt"), dest, 0o644);
+         tarball.add_file(builder.src.join("src/doc/robots.txt"), dest, FileType::Regular);
+         tarball.add_file(builder.src.join("src/doc/sitemap.txt"), dest, FileType::Regular);
 +        tarball.permit_symlinks(true);
          Some(tarball.generate())
      }
- }
+ 

@@ -10,21 +10,27 @@ option..
 
 Signed-off-by: Fabian Grünbichler <debian@fabian.gruenbichler.email>
 ---
- src/bootstrap/src/core/config/config.rs | 4 ++++
- 1 file changed, 4 insertions(+)
+ src/bootstrap/src/core/config/config.rs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/bootstrap/src/core/config/config.rs b/src/bootstrap/src/core/config/config.rs
-index c049794..6a4749b 100644
+index b933e66..35788fa 100644
 --- a/src/bootstrap/src/core/config/config.rs
 +++ b/src/bootstrap/src/core/config/config.rs
-@@ -1456,6 +1456,10 @@ impl Config {
-             build.cargo = build.cargo.take().or(std::env::var_os("CARGO").map(|p| p.into()));
-             // Debian: don't optimize compiler-rt, the bundled sources are not available..
-             build.optimized_compiler_builtins = Some(false);
-+
-+            if let Some(ref mut rust) = toml.rust {
-+                rust.download_rustc = Some(StringOrBool::Bool(false));
-+            }
+@@ -579,7 +579,7 @@ impl Config {
+             annotate_moves_size_limit: rust_annotate_moves_size_limit,
+             profile_generate: rust_profile_generate,
+             profile_use: rust_profile_use,
+-            download_rustc: rust_download_rustc,
++            download_rustc: mut rust_download_rustc,
+             lto: rust_lto,
+             validate_mir_opts: rust_validate_mir_opts,
+             frame_pointers: rust_frame_pointers,
+@@ -722,6 +722,7 @@ impl Config {
+                 );
+                 build_rustc = Some(stage0_rustc);
+             }
++            rust_download_rustc = Some(StringOrBool::Bool(false));
          }
  
-         if let Some(include) = &toml.profile {
+         if !flags_skip_stage0_validation {

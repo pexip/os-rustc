@@ -59,8 +59,7 @@ fn method() -> Option<i32> {
     if true {
         Receiver.generic();
         //~^ ERROR type annotations needed
-        //~| HELP consider specifying the generic argument
-        //~| HELP you might have meant to return this to infer its type parameters
+        //~| HELP consider specifying a concrete type for the type parameter `T`
     }
 
     None
