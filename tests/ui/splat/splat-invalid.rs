@@ -2,16 +2,33 @@
 
 #![allow(incomplete_features)]
 #![feature(splat)]
-#![feature(c_variadic)]
 
-fn multisplat_bad(#[rustc_splat] (_a, _b): (u32, i8), #[rustc_splat] (_c, _d): (u32, i8)) {}
-//~^ ERROR multiple `#[rustc_splat]`s are not allowed in the same function
+fn multisplat_fn_bad(#[rustc_splat] (_a, _b): (u32, i8), #[rustc_splat] (_c, _d): (u32, i8)) {}
+//~^ ERROR multiple `#[rustc_splat]`s are not allowed in the same function argument list
+
+fn multisplat_arg_bad(
+    #[rustc_splat]
+    #[rustc_splat]
+    //~^ ERROR  multiple `rustc_splat` attributes
+    (_a, _b): (u32, i8),
+) {
+}
+
+fn multisplat_arg_fn_bad(
+    #[rustc_splat]
+    //~^ ERROR multiple `#[rustc_splat]`s are not allowed in the same function argument list
+    #[rustc_splat]
+    //~^ ERROR  multiple `rustc_splat` attributes
+    (_a, _b): (u32, i8),
+    #[rustc_splat] (_c, _d): (u32, i8),
+) {
+}
 
 unsafe extern "C" fn splat_variadic(#[rustc_splat] (_a, _b): (u32, i8), varargs: ...) {}
-//~^ ERROR `...` and `#[rustc_splat]` are not allowed in the same function
+//~^ ERROR `...` and `#[rustc_splat]` are not allowed in the same function argument list
 
 unsafe extern "C" fn splat_variadic2(varargs: ..., #[rustc_splat] (_a, _b): (u32, i8)) {}
-//~^ ERROR `...` and `#[rustc_splat]` are not allowed in the same function
+//~^ ERROR `...` and `#[rustc_splat]` are not allowed in the same function argument list
 //~| ERROR `...` must be the last argument of a C-variadic function
 
 extern "C" {

@@ -1,8 +1,20 @@
-//! This file contains an exhaustive list of all **non-stable** compile-time benchmarks
+//! This file contains an exhaustive list of all compile-time benchmarks
 //! located in the `collector/compile-benchmarks` directory that are benchmarked in production.
 //! If new benchmarks are added/removed, they have to also be added/removed here, and in
-//! the [super::expand_benchmark_set] function.
+//! the [super::get_benchmark_sets_for_target] function.
 
+// Stable benchmarks
+pub(super) const CARGO: &str = "cargo";
+pub(super) const ENCODING: &str = "encoding";
+pub(super) const FUTURES: &str = "futures";
+pub(super) const HTML5EVER: &str = "html5ever";
+pub(super) const INFLATE: &str = "inflate";
+pub(super) const PISTON_IMAGE: &str = "piston-image";
+pub(super) const REGEX: &str = "regex";
+pub(super) const SYN: &str = "syn";
+pub(super) const TOKIO_WEBPUSH_SIMPLE: &str = "tokio-webpush-simple";
+
+// Non-stable benchmarks
 pub(super) const AWAIT_CALL_TREE: &str = "await-call-tree";
 pub(super) const BITMAPS_3_2_1: &str = "bitmaps-3.2.1";
 pub(super) const BITMAPS_3_2_1_NEW_SOLVER: &str = "bitmaps-3.2.1-new-solver";
@@ -13,8 +25,10 @@ pub(super) const CRANELIFT_CODEGEN_0_119_0: &str = "cranelift-codegen-0.119.0";
 pub(super) const CTFE_STRESS_5: &str = "ctfe-stress-5";
 pub(super) const DEEP_VECTOR: &str = "deep-vector";
 pub(super) const DEEPLY_NESTED_MULTI: &str = "deeply-nested-multi";
+pub(super) const DEEPLY_NESTED_MULTI_NEW_SOLVER: &str = "deeply-nested-multi-new-solver";
 pub(super) const DERIVE: &str = "derive";
 pub(super) const DIESEL_2_2_10: &str = "diesel-2.2.10";
+pub(super) const DIESEL_2_2_10_NEW_SOLVER: &str = "diesel-2.2.10-new-solver";
 pub(super) const EXTERNS: &str = "externs";
 pub(super) const EZA_0_21_2: &str = "eza-0.21.2";
 pub(super) const HELLOWORLD: &str = "helloworld";
@@ -49,9 +63,11 @@ pub(super) const TOKEN_STREAM_STRESS: &str = "token-stream-stress";
 pub(super) const TT_MUNCHER: &str = "tt-muncher";
 pub(super) const TUPLE_STRESS: &str = "tuple-stress";
 pub(super) const TYPENUM_1_18_0: &str = "typenum-1.18.0";
+pub(super) const TYPENUM_1_18_0_NEW_SOLVER: &str = "typenum-1.18.0-new-solver";
 pub(super) const UCD: &str = "ucd";
 pub(super) const UNICODE_NORMALIZATION_0_1_24: &str = "unicode-normalization-0.1.24";
 pub(super) const UNIFY_LINEARLY: &str = "unify-linearly";
 pub(super) const UNUSED_WARNINGS: &str = "unused-warnings";
 pub(super) const WF_PROJECTION_STRESS_65510: &str = "wf-projection-stress-65510";
 pub(super) const WG_GRAMMAR: &str = "wg-grammar";
+pub(super) const WG_GRAMMAR_NEW_SOLVER: &str = "wg-grammar-new-solver";
