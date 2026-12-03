@@ -44,7 +44,6 @@ export LD_LIBRARY_PATH
 endif
 
 # Required for profiler builtin
-ifdef NOT_FOR_PEXIP_BOOKWORM
 CLANG_RT_ARCH := $(DEB_TARGET_GNU_CPU)
 ifeq (i386,$(DEB_TARGET_ARCH))
 CLANG_RT_ARCH = i386
@@ -66,10 +65,6 @@ PROFILER = "true"
 PROFILER_PATH = profiler = \"/usr/lib/llvm-$(LLVM_VERSION)/lib/clang/$(LLVM_VERSION)/lib/linux/libclang_rt.profile-$(CLANG_RT_ARCH).a\"
 COMPILER_RT_PATH = \"/usr/lib/llvm-$(LLVM_VERSION)/lib/clang/$(LLVM_VERSION)/lib/linux/libclang_rt.builtins-$(CLANG_RT_ARCH).a\"
 endif
-else # NOT_FOR_PEXIP_BOOKWORM
-CLANG_RT_ARCH =
-PROFILER = "false"
-endif  # End NOT_FOR_PEXIP_BOOKWORM
 
 ifneq (,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 NJOBS := -j $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
