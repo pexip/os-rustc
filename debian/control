@@ -51,8 +51,8 @@ Build-Depends:
 # Needed to recreate font-awesome-as-a-crate data
  node-fortawesome-fontawesome-free,
 Build-Depends-Indep:
- wasi-libc (>= 0.0~git20260423.161b319~) <!nowasm>,
- wasi-libc (<= 0.0~git20260423.161b319++) <!nowasm>,
+ wasi-libc (>= 0.0~git20241209.574b88d~) <!nowasm>,
+ wasi-libc (<= 0.0~git20241209.574b88d++) <!nowasm>,
  libclang-rt-22-dev-wasm32 <!nowasm>,
  clang-22:native,
  lld-22:native,
