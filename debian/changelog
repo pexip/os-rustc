@@ -1,3 +1,9 @@
+rustc (1.98.1+dfsg1-1+pexip25u1) pexip-trixie; urgency=medium
+
+  * New upstream release
+
+ -- Huw Jones <huw@pexip.com>  Thu, 03 Dec 2026 23:19:16 +0000
+
 rustc (1.98.1+dfsg1-1) unstable; urgency=medium
 
   [ Samuel Thibault ]
