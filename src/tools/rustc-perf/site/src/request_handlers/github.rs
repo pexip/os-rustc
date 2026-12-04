@@ -3,29 +3,40 @@ use crate::github::{
     client, enqueue_shas, parse_homu_comment, rollup_pr_number, unroll_rollup,
     COMMENT_MARK_TEMPORARY, RUST_REPO_GITHUB_API_URL,
 };
-use crate::job_queue::should_use_job_queue;
 use crate::load::SiteCtxt;
 
-use database::BenchmarkRequest;
+use database::{
+    parse_backends, parse_profiles, parse_targets, BenchmarkRequest, BenchmarkRequestInsertResult,
+    CodegenBackend, Profile, Target,
+};
+use futures::stream::{FuturesUnordered, StreamExt};
 use hashbrown::HashMap;
 use std::sync::Arc;
 
-pub async fn handle_github(
+pub async fn handle_github_webhook(
     request: github::Request,
     ctxt: Arc<SiteCtxt>,
 ) -> ServerResult<github::Response> {
     log::info!("handle_github({:?})", request);
     match request {
-        github::Request::Issue { issue, comment } => handle_issue(ctxt, issue, comment).await,
+        github::Request::Issue {
+            action,
+            issue,
+            comment,
+        } => {
+            // Ignore edits and other comment actions
+            if action != "created" {
+                return Ok(github::Response);
+            }
+            handle_issue(ctxt, issue, comment).await
+        }
         github::Request::Push(p) => handle_push(ctxt, p).await,
     }
 }
 
 async fn handle_push(ctxt: Arc<SiteCtxt>, push: github::Push) -> ServerResult<github::Response> {
     let gh_client = client::Client::from_ctxt(&ctxt, RUST_REPO_GITHUB_API_URL.to_owned());
-    if push.r#ref != format!("refs/heads/{}", push.repository.default_branch)
-        || push.sender.login != "bors"
-    {
+    if push.r#ref != format!("refs/heads/{}", push.repository.default_branch) {
         return Ok(github::Response);
     }
     let rollup_pr_number = match rollup_pr_number(&gh_client, &push.head_commit.message).await? {
@@ -41,7 +52,6 @@ async fn handle_push(ctxt: Arc<SiteCtxt>, push: github::Push) -> ServerResult<gi
     tokio::spawn(async move {
         let rollup_merges = commits
             .iter()
-            .rev()
             .filter(|c| c.message.starts_with("Rollup merge of #"));
         let result =
             unroll_rollup(gh_client, rollup_merges, &previous_master, rollup_pr_number).await;
@@ -55,6 +65,11 @@ async fn handle_issue(
     issue: github::Issue,
     comment: github::Comment,
 ) -> ServerResult<github::Response> {
+    // Do not react to our own comments, to avoid funny loops :)
+    if comment.user.login == "rust-timer" {
+        return Ok(github::Response);
+    }
+
     let gh_client = client::Client::from_ctxt(&ctxt, RUST_REPO_GITHUB_API_URL.to_owned());
     if comment.body.contains(" homu: ") {
         if let Some(sha) = parse_homu_comment(&comment.body).await {
@@ -69,7 +84,7 @@ async fn handle_issue(
         }
     }
 
-    if comment.body.contains("@rust-timer ") {
+    if comment.body.contains("@rust-timer") {
         return handle_rust_timer(ctxt, &gh_client, comment, issue).await;
     }
 
@@ -83,11 +98,102 @@ async fn record_try_benchmark_request_without_artifacts(
     conn: &dyn database::pool::Connection,
     pr: u32,
     backends: &str,
-) {
-    let try_request = BenchmarkRequest::create_try_without_artifacts(pr, backends, "");
+    profiles: &str,
+    targets: &str,
+) -> String {
+    let try_request =
+        BenchmarkRequest::create_try_without_artifacts(pr, backends, profiles, targets);
     log::info!("Inserting try benchmark request {try_request:?}");
-    if let Err(e) = conn.insert_benchmark_request(&try_request).await {
-        log::error!("Failed to insert try benchmark request: {}", e);
+
+    match conn.insert_benchmark_request(&try_request).await {
+        Ok(BenchmarkRequestInsertResult::NothingInserted) => {
+            log::info!(
+                "Failed to insert try benchmark request, a request for PR`#{pr}` already exists"
+            );
+            format!(
+                "This pull request is already queued and waiting for a try build to finish.
+
+{COMMENT_MARK_TEMPORARY}"
+            )
+        }
+        Ok(BenchmarkRequestInsertResult::Inserted) => {
+            format!(
+                "Awaiting bors try build completion.
+
+@rustbot label: +S-waiting-on-perf
+
+{COMMENT_MARK_TEMPORARY}"
+            )
+        }
+        Err(e) => {
+            log::error!("Failed to insert try benchmark request: {e}");
+            "Something went wrong! This is most likely an internal failure, please let us know on [Zulip](https://rust-lang.zulipchat.com/#narrow/channel/242791-t-infra)".to_string()
+        }
+    }
+}
+
+async fn validate_build_commands<'a>(build_cmds: &[BuildCommand<'a>]) -> Result<(), String> {
+    const BASE_URL: &str = "https://ci-artifacts.rust-lang.org/rustc-builds";
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(3000))
+        .build()
+        .map_err(|e| format!("Failed to build request client {e}"))?;
+    let mut futures = FuturesUnordered::new();
+
+    // Many commands within one build command
+    for cmd in build_cmds {
+        let sha = cmd.sha;
+        // Though presently very unlikely, there could be `N` targets
+        let targets = cmd
+            .params
+            .targets
+            .map(|targets| {
+                targets
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_else(|| {
+                Target::default_targets()
+                    .into_iter()
+                    .map(|t| t.to_string())
+                    .collect()
+            });
+
+        for target in targets {
+            let url = format!("{BASE_URL}/{sha}/rustc-nightly-{target}.tar.xz");
+            let client = client.clone();
+
+            futures.push(async move {
+                let status = client.head(&url).send().await.map(|r| r.status());
+                (sha, url, status)
+            });
+        }
+    }
+
+    let mut errors = String::new();
+    while let Some((sha, url, status)) = futures.next().await {
+        match status {
+            Ok(reqwest::StatusCode::NOT_FOUND) => {
+                errors += format!(
+                    "Missing artifact for sha `{sha}` ({url}); not built yet, try again later.\n"
+                )
+                .as_str();
+            }
+            Ok(_) => {}
+            Err(e) => {
+                errors += format!("Failed to check sha `{sha}` ({url}): {e}. Try again later.\n")
+                    .as_str();
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
     }
 }
 
@@ -97,6 +203,11 @@ async fn handle_rust_timer(
     comment: github::Comment,
     issue: github::Issue,
 ) -> ServerResult<github::Response> {
+    // Avoid reacting to the bot's comments
+    if comment.user.login == "rust-timer" {
+        return Ok(github::Response);
+    }
+
     if comment.author_association != github::Association::Owner
         && !get_authorized_users().await?.contains(&comment.user.id)
     {
@@ -117,30 +228,14 @@ async fn handle_rust_timer(
             Ok(cmd) => {
                 let conn = ctxt.conn().await;
 
-                if should_use_job_queue(issue.number) {
-                    record_try_benchmark_request_without_artifacts(
-                        &*conn,
-                        issue.number,
-                        cmd.params.backends.unwrap_or(""),
-                    )
-                    .await;
-                } else {
-                    conn.queue_pr(
-                        issue.number,
-                        cmd.params.include,
-                        cmd.params.exclude,
-                        cmd.params.runs,
-                        cmd.params.backends,
-                    )
-                    .await;
-                }
-                format!(
-                    "Awaiting bors try build completion.
-
-@rustbot label: +S-waiting-on-perf
-
-{COMMENT_MARK_TEMPORARY}"
+                record_try_benchmark_request_without_artifacts(
+                    &*conn,
+                    issue.number,
+                    cmd.params.backends.unwrap_or(""),
+                    cmd.params.profiles.unwrap_or(""),
+                    cmd.params.targets.unwrap_or(""),
                 )
+                .await
             }
             Err(error) => {
                 format!("Error occurred while parsing comment: {error}")
@@ -158,6 +253,17 @@ async fn handle_rust_timer(
             Err(error) => errors.push_str(&format!("Cannot parse build command: {error}\n")),
         }
     }
+
+    // parser errors
+    if valid_build_cmds.is_empty() && errors.is_empty() {
+        errors.push_str("Command cannot be empty\n");
+    }
+
+    // requested artifacts do not exist errors
+    if let Err(error) = validate_build_commands(&valid_build_cmds).await {
+        errors.push_str(&error);
+    }
+
     if !errors.is_empty() {
         main_client.post_comment(issue.number, errors).await;
         return Ok(github::Response);
@@ -166,33 +272,51 @@ async fn handle_rust_timer(
     {
         let conn = ctxt.conn().await;
         for command in &valid_build_cmds {
-            if should_use_job_queue(issue.number) {
-                record_try_benchmark_request_without_artifacts(
-                    &*conn,
-                    issue.number,
-                    command.params.backends.unwrap_or(""),
-                )
-                .await;
-            } else {
-                conn.queue_pr(
-                    issue.number,
-                    command.params.include,
-                    command.params.exclude,
-                    command.params.runs,
-                    command.params.backends,
-                )
-                .await;
-            }
+            record_try_benchmark_request_without_artifacts(
+                &*conn,
+                issue.number,
+                command.params.backends.unwrap_or(""),
+                command.params.profiles.unwrap_or(""),
+                command.params.targets.unwrap_or(""),
+            )
+            .await;
         }
     }
 
-    enqueue_shas(
+    let enqueued = match enqueue_shas(
         &ctxt,
         main_client,
         issue.number,
         valid_build_cmds.iter().map(|c| c.sha),
     )
-    .await?;
+    .await
+    {
+        Ok(enqueued) => enqueued,
+        Err(error) => {
+            log::error!("Failed to enqueue SHAs on {}: {error:?}", issue.number);
+            main_client
+                .post_comment(
+                    issue.number,
+                    "Failed to enqueue some commit SHAs. Maybe they were already benchmarked?"
+                        .to_string(),
+                )
+                .await;
+            return Ok(github::Response);
+        }
+    };
+    if enqueued.len() < valid_build_cmds.len() {
+        use std::fmt::Write;
+
+        let mut msg =
+            "The following SHAs were not enqueued, as they were probably already benchmarked:\n"
+                .to_string();
+        for cmd in valid_build_cmds {
+            if !enqueued.contains(&cmd.sha) {
+                writeln!(msg, "- {}", cmd.sha).unwrap();
+            }
+        }
+        main_client.post_comment(issue.number, msg).await;
+    }
 
     Ok(github::Response)
 }
@@ -243,17 +367,52 @@ fn get_command_lines<'a>(body: &'a str, command: &'a str) -> impl Iterator<Item 
 fn parse_benchmark_parameters<'a>(
     mut args: HashMap<&'a str, &'a str>,
 ) -> Result<BenchmarkParameters<'a>, String> {
-    let mut params = BenchmarkParameters {
-        include: args.remove("include").filter(|s| !s.is_empty()),
-        exclude: args.remove("exclude").filter(|s| !s.is_empty()),
-        runs: None,
+    let params = BenchmarkParameters {
         backends: args.remove("backends").filter(|s| !s.is_empty()),
+        profiles: args.remove("profiles").filter(|s| !s.is_empty()),
+        targets: args.remove("targets").filter(|s| !s.is_empty()),
     };
-    if let Some(runs) = args.remove("runs").filter(|s| !s.is_empty()) {
-        let Ok(runs) = runs.parse::<u32>() else {
-            return Err(format!("Cannot parse runs {runs} as a number"));
-        };
-        params.runs = Some(runs as i32);
+
+    if let Some(backends) = &params.backends {
+        // Make sure that the backends are correct
+        parse_backends(backends).map_err(|e| {
+            format!(
+                "Cannot parse backends: {e}. Valid values are: {}",
+                CodegenBackend::all_values()
+                    .iter()
+                    .map(|b| b.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+    }
+
+    if let Some(profiles) = &params.profiles {
+        // Make sure that the profiles are correct
+        parse_profiles(profiles).map_err(|e| {
+            format!(
+                "Cannot parse profiles: {e}. Valid values are: {}",
+                Profile::all_values()
+                    .iter()
+                    .map(|b| b.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+    }
+
+    if let Some(targets) = &params.targets {
+        // Make sure that the targets are correct
+        parse_targets(targets).map_err(|e| {
+            format!(
+                "Cannot parse targets: {e}. Valid values are: {}",
+                Target::primary_targets()
+                    .iter()
+                    .map(|b| b.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
     }
 
     if !args.is_empty() {
@@ -300,10 +459,9 @@ struct BuildCommand<'a> {
 
 #[derive(Debug)]
 struct BenchmarkParameters<'a> {
-    include: Option<&'a str>,
-    exclude: Option<&'a str>,
-    runs: Option<i32>,
     backends: Option<&'a str>,
+    profiles: Option<&'a str>,
+    targets: Option<&'a str>,
 }
 
 pub async fn get_authorized_users() -> Result<Vec<u64>, String> {
@@ -345,7 +503,7 @@ mod tests {
     #[test]
     fn build_command() {
         insta::assert_compact_debug_snapshot!(get_build_commands("@rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af9952"),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af9952", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } })]"#);
+            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af9952", params: BenchmarkParameters { backends: None, profiles: None, targets: None } })]"#);
     }
 
     #[test]
@@ -354,7 +512,7 @@ mod tests {
 @rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af9952
 @rust-timer build 23936af287657fa4148aeab40cc2a780810fae52
 "#),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af9952", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }), Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae52", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } })]"#);
+            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af9952", params: BenchmarkParameters { backends: None, profiles: None, targets: None } }), Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae52", params: BenchmarkParameters { backends: None, profiles: None, targets: None } })]"#);
     }
 
     #[test]
@@ -364,16 +522,10 @@ mod tests {
     }
 
     #[test]
-    fn build_command_complex() {
-        insta::assert_compact_debug_snapshot!(get_build_commands("  @rust-timer  build    sha123456  exclude=baz    include=foo,bar runs=4"),
-            @r#"[Ok(BuildCommand { sha: "sha123456", params: BenchmarkParameters { include: Some("foo,bar"), exclude: Some("baz"), runs: Some(4), backends: None } })]"#);
-    }
-
-    #[test]
     fn build_command_link() {
         insta::assert_compact_debug_snapshot!(get_build_commands(r#"
 @rust-timer build https://github.com/rust-lang/rust/commit/323f521bc6d8f2b966ba7838a3f3ee364e760b7e"#),
-            @r#"[Ok(BuildCommand { sha: "323f521bc6d8f2b966ba7838a3f3ee364e760b7e", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } })]"#);
+            @r#"[Ok(BuildCommand { sha: "323f521bc6d8f2b966ba7838a3f3ee364e760b7e", params: BenchmarkParameters { backends: None, profiles: None, targets: None } })]"#);
     }
 
     #[test]
@@ -389,7 +541,7 @@ mod tests {
     #[test]
     fn queue_command() {
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue"),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
     }
 
     #[test]
@@ -400,62 +552,32 @@ mod tests {
 
     #[test]
     fn queue_command_duplicate_arg() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include=a exclude=c include=b"),
-            @r###"Some(Err("Duplicate command argument `include`"))"###);
-    }
-
-    #[test]
-    fn queue_command_include() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include=abcd,feih"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("abcd,feih"), exclude: None, runs: None, backends: None } }))"#);
-    }
-
-    #[test]
-    fn queue_command_exclude() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue exclude=foo134,barzbaz41baf"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: Some("foo134,barzbaz41baf"), runs: None, backends: None } }))"#);
-    }
-
-    #[test]
-    fn queue_command_runs() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue runs=5"),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: Some(5), backends: None } }))");
-    }
-
-    #[test]
-    fn queue_command_runs_nan() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue runs=xxx"),
-            @r###"Some(Err("Cannot parse runs xxx as a number"))"###);
-    }
-
-    #[test]
-    fn queue_command_combination() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include=acda,13asd exclude=c13,DA runs=5"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("acda,13asd"), exclude: Some("c13,DA"), runs: Some(5), backends: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends=a targets=c backends=b"),
+            @r#"Some(Err("Duplicate command argument `backends`"))"#);
     }
 
     #[test]
     fn queue_command_argument_spaces() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include  =  abcd,das"),
-            @r###"Some(Err("Invalid command argument `include` (there may be no spaces around the `=` character)"))"###);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends  =  llvm"),
+            @r#"Some(Err("Invalid command argument `backends` (there may be no spaces around the `=` character)"))"#);
     }
 
     #[test]
     fn queue_command_spaces() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer     queue     include=abcd,das   "),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("abcd,das"), exclude: None, runs: None, backends: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer     queue     backends=llvm   "),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("llvm"), profiles: None, targets: None } }))"#);
     }
 
     #[test]
     fn queue_command_with_bors() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@bors try @rust-timer queue include=foo,bar"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("foo,bar"), exclude: None, runs: None, backends: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@bors try @rust-timer queue backends=llvm"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("llvm"), profiles: None, targets: None } }))"#);
     }
 
     #[test]
     fn queue_command_parameter_order() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue runs=3 exclude=c,a include=b"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("b"), exclude: Some("c,a"), runs: Some(3), backends: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=Doc backends=llvm"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("llvm"), profiles: Some("Doc"), targets: None } }))"#);
     }
 
     #[test]
@@ -463,10 +585,10 @@ mod tests {
         insta::assert_compact_debug_snapshot!(parse_queue_command(r#"Ok, this looks good now.
 Let's do a perf run quickly and then we can merge it.
 
-@bors try @rust-timer queue include=foo,bar
+@bors try @rust-timer queue
 
 Otherwise LGTM."#),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("foo,bar"), exclude: None, runs: None, backends: None } }))"#);
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
     }
 
     fn get_build_commands(body: &str) -> Vec<Result<BuildCommand<'_>, String>> {
@@ -476,44 +598,56 @@ Otherwise LGTM."#),
     #[test]
     fn build_command_with_backends() {
         insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af995G"#),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995G", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } })]"#);
+            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995G", params: BenchmarkParameters { backends: None, profiles: None, targets: None } })]"#);
         insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af995A backends=Llvm"#),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995A", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Llvm") } })]"#);
+            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995A", params: BenchmarkParameters { backends: Some("Llvm"), profiles: None, targets: None } })]"#);
         insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 23936af287657fa4148aeab40cc2a780810fae5B backends=Cranelift"#),
-            @r#"[Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae5B", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Cranelift") } })]"#);
+            @r#"[Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae5B", params: BenchmarkParameters { backends: Some("Cranelift"), profiles: None, targets: None } })]"#);
         insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 23936af287657fa4148aeab40cc2a780810fae5C backends=Cranelift,Llvm"#),
-            @r#"[Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae5C", params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Cranelift,Llvm") } })]"#);
-        insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af995D include=hello backends=Llvm"#),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995D", params: BenchmarkParameters { include: Some("hello"), exclude: None, runs: None, backends: Some("Llvm") } })]"#);
-        insta::assert_compact_debug_snapshot!(get_build_commands(r#"@rust-timer build 5832462aa1d9373b24ace96ad2c50b7a18af995E runs=10 backends=Llvm"#),
-            @r#"[Ok(BuildCommand { sha: "5832462aa1d9373b24ace96ad2c50b7a18af995E", params: BenchmarkParameters { include: None, exclude: None, runs: Some(10), backends: Some("Llvm") } })]"#);
+            @r#"[Ok(BuildCommand { sha: "23936af287657fa4148aeab40cc2a780810fae5C", params: BenchmarkParameters { backends: Some("Cranelift,Llvm"), profiles: None, targets: None } })]"#);
     }
 
     #[test]
     fn queue_command_with_backends() {
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends=Llvm"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Llvm") } }))"#);
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("Llvm"), profiles: None, targets: None } }))"#);
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends=Cranelift"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Cranelift") } }))"#);
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("Cranelift"), profiles: None, targets: None } }))"#);
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends=Cranelift,Llvm"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: Some("Cranelift,Llvm") } }))"#);
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("Cranelift,Llvm"), profiles: None, targets: None } }))"#);
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue"),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include=hello backends=Llvm"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("hello"), exclude: None, runs: None, backends: Some("Llvm") } }))"#);
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include=hello exclude=ripgrep runs=3 backends=Llvm"),
-            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { include: Some("hello"), exclude: Some("ripgrep"), runs: Some(3), backends: Some("Llvm") } }))"#);
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
+    }
+
+    #[test]
+    fn queue_command_with_profiles() {
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=Doc"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: Some("Doc"), targets: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=Check,Clippy"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: Some("Check,Clippy"), targets: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=Doc,Clippy,Opt backends=Cranelift,Llvm"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: Some("Cranelift,Llvm"), profiles: Some("Doc,Clippy,Opt"), targets: None } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=Foo"),
+            @r#"Some(Err("Cannot parse profiles: Invalid profile: Foo. Valid values are: check, debug, opt, doc, doc-json, clippy"))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles=check"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: Some("check"), targets: None } }))"#);
+    }
+
+    #[test]
+    fn queue_command_with_targets() {
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue targets=x86_64-unknown-linux-gnu"),
+            @r#"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: Some("x86_64-unknown-linux-gnu") } }))"#);
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue targets=x86_64-unknown-linux-gnu,67-unknown-none"),
+            @r#"Some(Err("Cannot parse targets: Only primary targets can be specified. Valid values are: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu"))"#);
     }
 
     #[test]
     fn no_empty_arguments_thank_you() {
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue include="),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue exclude="),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
-        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue runs="),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
         insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue backends="),
-            @"Some(Ok(QueueCommand { params: BenchmarkParameters { include: None, exclude: None, runs: None, backends: None } }))");
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue targets="),
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
+        insta::assert_compact_debug_snapshot!(parse_queue_command("@rust-timer queue profiles="),
+            @"Some(Ok(QueueCommand { params: BenchmarkParameters { backends: None, profiles: None, targets: None } }))");
     }
 }

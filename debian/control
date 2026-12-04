@@ -13,9 +13,9 @@ Build-Depends:
  debhelper-compat (= 13),
  dpkg-dev (>= 1.17.14),
  python3:native,
- cargo:native (>= 1.97.0+dfsg)      <!pkg.rustc.dlstage0>,
- rustc:native (>= 1.97.0+dfsg) <!pkg.rustc.dlstage0>,
- rustc:native (<= 1.98.1++)    <!pkg.rustc.dlstage0>,
+ cargo:native (>= 1.98.0+dfsg)      <!pkg.rustc.dlstage0>,
+ rustc:native (>= 1.98.0+dfsg) <!pkg.rustc.dlstage0>,
+ rustc:native (<= 1.99.1++)    <!pkg.rustc.dlstage0>,
  llvm-22-dev:native,
  llvm-22-tools:native,
  gcc-mingw-w64-x86-64-posix:native [amd64] <pkg.rustc.windows>,
@@ -91,7 +91,7 @@ Description: Rust systems programming language
  generic programming and meta-programming, in both static and dynamic
  styles.
 
-Package: libstd-rust-1.98
+Package: libstd-rust-1.99
 Section: libs
 Architecture: any
 Multi-Arch: same
@@ -119,7 +119,7 @@ Section: libdevel
 Architecture: any
 Multi-Arch: same
 Depends: ${shlibs:Depends}, ${misc:Depends},
- libstd-rust-1.98 (= ${binary:Version}),
+ libstd-rust-1.99 (= ${binary:Version}),
 Conflicts: rustup
 Description: Rust standard libraries - development files
  Rust is a curly-brace, block-structured expression language.  It
@@ -341,7 +341,7 @@ Package: rust-clippy
 Architecture: any
 Multi-Arch: allowed
 Depends: ${misc:Depends}, ${shlibs:Depends},
- libstd-rust-1.98 (= ${binary:Version})
+ libstd-rust-1.99 (= ${binary:Version})
 Conflicts: rustup
 Recommends: cargo
 Description: Rust linter
@@ -370,7 +370,7 @@ Package: rustfmt
 Architecture: any
 Multi-Arch: allowed
 Depends: ${misc:Depends}, ${shlibs:Depends},
- libstd-rust-1.98 (= ${binary:Version}),
+ libstd-rust-1.99 (= ${binary:Version}),
 Conflicts: rustup
 Recommends: cargo
 Description: Rust formatting helper
@@ -394,7 +394,7 @@ Package: rust-analyzer
 Architecture: any
 Multi-Arch: allowed
 Depends: ${misc:Depends}, ${shlibs:Depends},
- libstd-rust-1.98 (= ${binary:Version}),
+ libstd-rust-1.99 (= ${binary:Version}),
 Conflicts: rustup
 Recommends: cargo, rust-src
 Description: Rust Language Server Protocol (LSP) implementation

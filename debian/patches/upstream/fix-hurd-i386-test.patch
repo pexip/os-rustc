@@ -23,7 +23,7 @@ Closes: #1152056
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/library/std/tests/sync/rwlock.rs b/library/std/tests/sync/rwlock.rs
-index 7369d67..0bc5f62 100644
+index 4a7572b..fa5d7f7 100644
 --- a/library/std/tests/sync/rwlock.rs
 +++ b/library/std/tests/sync/rwlock.rs
 @@ -923,16 +923,16 @@ fn test_rwlock_max_readers() {

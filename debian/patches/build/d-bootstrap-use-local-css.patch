@@ -9,10 +9,10 @@ Forwarded: not-needed
  1 file changed, 21 insertions(+), 6 deletions(-)
 
 diff --git a/src/bootstrap/src/core/build_steps/doc.rs b/src/bootstrap/src/core/build_steps/doc.rs
-index b384cbc..2714206 100644
+index 8894a7d..4be8fe7 100644
 --- a/src/bootstrap/src/core/build_steps/doc.rs
 +++ b/src/bootstrap/src/core/build_steps/doc.rs
-@@ -431,7 +431,27 @@ impl Step for Standalone {
+@@ -428,7 +428,27 @@ impl CommandLineStep for Standalone {
                  .arg("--index-page")
                  .arg(builder.src.join("src/doc/index.md"))
                  .arg("--markdown-playground-url")
@@ -41,7 +41,7 @@ index b384cbc..2714206 100644
                  .arg("-o")
                  .arg(&out)
                  .arg(&path);
-@@ -440,11 +460,6 @@ impl Step for Standalone {
+@@ -437,11 +457,6 @@ impl CommandLineStep for Standalone {
                  cmd.arg("--disable-minification");
              }
  

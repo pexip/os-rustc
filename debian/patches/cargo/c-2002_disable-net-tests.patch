@@ -11,7 +11,7 @@ Forwarded: no
  4 files changed, 72 insertions(+), 71 deletions(-)
 
 diff --git a/src/tools/cargo/tests/testsuite/credential_process.rs b/src/tools/cargo/tests/testsuite/credential_process.rs
-index c81bc90..544d771 100644
+index b8afe22..75949e7 100644
 --- a/src/tools/cargo/tests/testsuite/credential_process.rs
 +++ b/src/tools/cargo/tests/testsuite/credential_process.rs
 @@ -66,7 +66,7 @@ fn get_token_test() -> (Project, TestRegistry) {
@@ -87,7 +87,7 @@ index c81bc90..544d771 100644
      // Error when credential process does not output the expected format for a token.
      let cred_proj = project()
 diff --git a/src/tools/cargo/tests/testsuite/git_auth.rs b/src/tools/cargo/tests/testsuite/git_auth.rs
-index a87d35b..00f2ad6 100644
+index 2bb0490..99c57d4 100644
 --- a/src/tools/cargo/tests/testsuite/git_auth.rs
 +++ b/src/tools/cargo/tests/testsuite/git_auth.rs
 @@ -105,7 +105,7 @@ fn setup_failed_auth_test() -> (SocketAddr, JoinHandle<()>, Arc<AtomicUsize>) {

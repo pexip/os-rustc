@@ -16,29 +16,30 @@ this case DT_SONAME=libfoo-$hash.so would be required.  More
 mundanely, various tools (eg: dpkg-shlibdeps) complain if they don't
 find DT_SONAME on shared libraries in public directories.
 
-This patch passes -Wl,-soname=$outfile when building dylibs (and
-using a GNU linker).
+This patch passes -soname via cmd.link_arg when building dylibs with
+a GNU linker.
 
+Bug-Debian: https://bugs.debian.org/1154487
 Forwarded: no
+Last-Update: 2026-11-19
 ---
- compiler/rustc_codegen_ssa/src/back/link.rs | 7 +++++++
+ compiler/rustc_codegen_ssa/src/back/link.rs | 6 ++++++
  tests/run-make/dylib-soname/rmake.rs        | 4 +++-
- 2 files changed, 10 insertions(+), 1 deletion(-)
+ 2 files changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/compiler/rustc_codegen_ssa/src/back/link.rs b/compiler/rustc_codegen_ssa/src/back/link.rs
-index 3d09b7a..f4b4b70 100644
+index 014e3ee..cc16095 100644
 --- a/compiler/rustc_codegen_ssa/src/back/link.rs
 +++ b/compiler/rustc_codegen_ssa/src/back/link.rs
-@@ -3025,6 +3025,13 @@ fn add_order_independent_options(
+@@ -3345,6 +3345,12 @@ fn add_order_independent_options(
      }
  
      add_rpath_args(cmd, sess, crate_info, out_filename);
 +
 +    if (crate_type == config::CrateType::Dylib || crate_type == config::CrateType::Cdylib)
 +       && sess.target.linker_flavor.is_gnu() {
-+        let filename = String::from(out_filename.file_name().unwrap().to_str().unwrap());
-+        let soname = [String::from("-Wl,-soname=") + &filename];
-+        cmd.cc_args(&soname);
++        let filename = out_filename.file_name().unwrap().to_str().unwrap();
++        cmd.link_arg(format!("-soname={}", filename));
 +    }
  }
  

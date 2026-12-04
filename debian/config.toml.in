@@ -1,4 +1,4 @@
-change-id = 146435
+change-id = 160100
 
 [build]
 submodules = false
@@ -6,6 +6,7 @@ vendor = true
 locked-deps = false
 verbose = VERBOSITY
 profiler = PROFILER
+allocator = "system"
 
 rustc = "RUST_DESTDIR/usr/bin/rustc"
 cargo = "RUST_DESTDIR/usr/bin/cargo"
@@ -84,10 +85,8 @@ ninja = false
 
 [rust]
 download-rustc = false
-jemalloc = false
 optimize = MAKE_OPTIMISATIONS
 dist-src = false
-lld = false
 
 channel = "RELEASE_CHANNEL"
 

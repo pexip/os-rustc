@@ -13,7 +13,6 @@ src/doc/book/nostarch/chapter17.md
 src/doc/reference/src/crates-and-source-files.md
 src/doc/reference/src/items/extern-crates.md
 src/doc/reference/src/items/modules.md
-src/tools/cargo/src/doc/src/reference/registries.md
 src/tools/clippy/book/src/lint_configuration.md
 tests/rustdoc-ui/doctest/auxiliary/relative-dir.md
 vendor/base64-*/src/lib.rs
@@ -41,6 +40,8 @@ compiler/rustc_codegen_cranelift/docs/dwarf.md
 compiler/rustc_codegen_gcc/.github/workflows/stdarch.yml
 compiler/rustc_codegen_gcc/Readme.md
 compiler/rustc_codegen_gcc/doc/tips.md
+compiler/rustc_incremental/src/diagnostics.rs
+compiler/rustc_session/src/options.rs
 library/backtrace/src/windows_sys.rs
 library/core/src/ffi/c_*.md
 library/portable-simd/*.md
@@ -82,6 +83,7 @@ src/doc/reference/src/attributes.md
 src/doc/reference/src/attributes/codegen.md
 src/doc/reference/src/attributes/diagnostics.md
 src/doc/reference/src/behavior-considered-undefined.md
+src/doc/reference/src/behavior-not-considered-unsafe.md
 src/doc/reference/src/comments.md
 src/doc/reference/src/conditional-compilation.md
 src/doc/reference/src/const_eval.md
@@ -110,6 +112,7 @@ src/doc/reference/src/items/type-aliases.md
 src/doc/reference/src/items/unions.md
 src/doc/reference/src/items/use-declarations.md
 src/doc/reference/src/linkage.md
+src/doc/reference/src/memory-allocation-and-lifetime.md
 src/doc/reference/src/memory-model.md
 src/doc/reference/src/names/name-resolution.md
 src/doc/reference/src/names/namespaces.md
@@ -120,6 +123,7 @@ src/doc/reference/src/panic.md
 src/doc/reference/src/paths.md
 src/doc/reference/src/procedural-macros.md
 src/doc/reference/src/shebang.md
+src/doc/reference/src/special-types-and-traits.md
 src/doc/reference/src/statements-and-expressions.md
 src/doc/reference/src/statements.md
 src/doc/reference/src/subtyping.md
@@ -134,6 +138,7 @@ src/doc/reference/src/types/struct.md
 src/doc/reference/src/types/textual.md
 src/doc/reference/src/types/trait-object.md
 src/doc/reference/src/unsafe-keyword.md
+src/doc/reference/src/variables.md
 src/doc/reference/src/visibility-and-privacy.md
 src/doc/reference/tools/mdbook-spec/src/admonitions.rs
 src/doc/rust-by-example/src/flow_control/if_let.md
@@ -149,7 +154,6 @@ src/doc/rustc/src/lints/groups.md
 src/doc/rustc/src/platform-support/armeb-unknown-linux-gnueabi.md
 src/doc/rustc/src/platform-support/armv7-unknown-linux-uclibceabi.md
 src/doc/rustc/src/platform-support/armv7-unknown-linux-uclibceabihf.md
-src/doc/rustc/src/platform-support/armv7a-vex-v5.md
 src/doc/rustc/src/platform-support/netbsd.md
 src/doc/rustc/src/platform-support/unknown-uefi.md
 src/doc/rustc/src/platform-support/wasm32-wali-linux.md
@@ -170,24 +174,28 @@ src/librustdoc/html/highlight/fixtures/sample.html
 src/librustdoc/html/static/scrape-examples-help.md
 src/librustdoc/html/templates/page.html
 src/tools/cargo/crates/cargo-util-schemas/manifest.schema.json
-src/tools/cargo/src/cargo/sources/git/known_hosts.rs
-src/tools/cargo/src/doc/contrib/src/process/release.md
-src/tools/cargo/src/doc/src/guide/continuous-integration.md
-src/tools/cargo/src/doc/src/reference/features.md
-src/tools/cargo/src/doc/src/reference/semver.md
+src/tools/cargo/doc/book/src/guide/continuous-integration.md
+src/tools/cargo/doc/book/src/reference/features.md
+src/tools/cargo/doc/contrib/src/process/release.md
+src/tools/cargo/etc/man/cargo-*.1
+src/tools/cargo/src/sources/git/known_hosts.rs
 src/tools/clippy/.github/ISSUE_TEMPLATE/new_lint.yml
+src/tools/clippy/clippy_config/src/types.rs
 src/tools/rust-analyzer/crates/hir-def/src/macro_expansion_tests/builtin_fn_macro.rs
 src/tools/rust-analyzer/crates/hir-ty/src/tests/regression.rs
 src/tools/rust-analyzer/crates/ide-completion/src/completions/env_vars.rs
+src/tools/rust-analyzer/crates/ide/src/syntax_highlighting/test_data/async_fn_non_mut_param.html
 src/tools/rust-analyzer/crates/ide/src/view_syntax_tree.rs
 src/tools/rust-analyzer/docs/book/src/contributing/setup.md
 src/tools/rust-analyzer/docs/book/src/contributing/testing.md
 src/tools/rustc-perf/LICENSES/Apache-2.0.txt
 src/tools/rustc-perf/LICENSES/MIT.txt
+src/tools/rustc-perf/collector/compile-benchmarks/wg-grammar-new-solver/src/parse.rs
 src/tools/rustc-perf/collector/src/compile/execute/etw_parser.rs
 src/tools/rustc-perf/docs/*.md
 src/tools/rustc-perf/site/src/request_handlers/github.rs
 src/tools/rustc-perf/triage/*.md
+src/tools/rustc-perf/triage/2026/2026-05-05.md
 src/tools/rustfmt/*.md
 src/tools/tidy/Readme.md
 tests/codegen-units/partitioning/README.md
@@ -310,7 +318,6 @@ src/librustdoc/html/static/js/rustdoc.d.ts
 src/librustdoc/html/static/js/tsconfig.json
 src/tools/cargo/crates/cargo-util-schemas/index.schema.json
 src/tools/cargo/crates/cargo-util-schemas/lockfile.schema.json
-src/tools/cargo/src/cargo/core/compiler/timings/timings.js
 src/tools/error_index_generator/*.js
 src/tools/rustc-perf/collector/compile-benchmarks/*/perf-config.json
 src/tools/rustc-perf/site/frontend/*.json
@@ -338,7 +345,6 @@ vendor/*/.vim/coc-settings.json
 vendor/*/.vscode/settings.json
 vendor/*/package.json
 vendor/alloca-*/alloca.c
-vendor/atomic-polyfill-*/avr-specs/avr-atmega328p.json
 vendor/cargo-util-schemas-*/manifest.schema.json
 vendor/mdbook-html-*/front-end/templates/toc.js.hbs
 vendor/stringdex-0.*/js/*
@@ -522,16 +528,16 @@ src/doc/rustc/src/images/*.png
 src/doc/rustdoc/src/images/collapsed-long-item.png
 src/doc/rustdoc/src/images/collapsed-trait-impls.png
 src/etc/installer/gfx/
+src/tools/cargo/doc/book/src/images/Cargo-Logo-Small.png
+src/tools/cargo/doc/book/src/images/auth-level-acl.png
+src/tools/cargo/doc/book/src/images/build-info.png
+src/tools/cargo/doc/book/src/images/build-unit-time.png
+src/tools/cargo/doc/book/src/images/cargo-concurrency-over-time.png
+src/tools/cargo/doc/book/src/images/org-level-acl.png
+src/tools/cargo/doc/book/src/images/winapi-features.svg
+src/tools/cargo/doc/book/theme/favicon.png
 src/librustdoc/html/static/images/*.svg
 src/librustdoc/html/static/images/favicon-*.png
-src/tools/cargo/src/doc/src/images/Cargo-Logo-Small.png
-src/tools/cargo/src/doc/src/images/auth-level-acl.png
-src/tools/cargo/src/doc/src/images/build-info.png
-src/tools/cargo/src/doc/src/images/build-unit-time.png
-src/tools/cargo/src/doc/src/images/cargo-concurrency-over-time.png
-src/tools/cargo/src/doc/src/images/org-level-acl.png
-src/tools/cargo/src/doc/src/images/winapi-features.svg
-src/tools/cargo/src/doc/theme/favicon.png
 src/tools/rust-analyzer/assets/logo-*.svg
 src/tools/rustc-perf/site/frontend/static/favicon-32x32.png
 src/tools/rustc-perf/site/frontend/static/favicon.svg
@@ -543,7 +549,6 @@ vendor/color-eyre-*/pictures/minimal.png
 vendor/color-eyre-*/pictures/short.png
 vendor/mdbook-*/front-end/images/favicon.png
 vendor/mdbook-*/front-end/images/favicon.svg
-vendor/pretty_assertions-*/examples/*.png
 
 # Example code
 vendor/annotate-snippets-*/examples/expected_type.svg
@@ -614,6 +619,7 @@ tests/auxiliary/rust_test_helpers.c
 tests/coverage/*.cov-map
 tests/coverage/*/*.cov-map
 tests/debuginfo/type-names.cdb.js
+tests/mir-opt/coroutine/async_*.diff
 tests/mir-opt/dataflow.main.maybe_uninit.borrowck.dot
 tests/run-make-cargo/sanitizer-cfi-build-std-clang/cross-lang-cfi-types-crate-abort/src/foo.c
 tests/run-make-cargo/sanitizer-cfi-build-std-clang/cross-lang-cfi-types-crate-not-abort/src/foo.c
@@ -625,14 +631,14 @@ tests/run-make/*/*.c
 tests/run-make/archive-corrupt-error/corrupt.a
 tests/run-make/autodiff/type-trees/type-analysis/i128/i128.check
 tests/run-make/autodiff/type-trees/type-analysis/u128/u128.check
-tests/run-make/doctests-junit/doctest-2021.xml
-tests/run-make/doctests-junit/doctest-2024.xml
 tests/run-make/libtest-junit/output-default.xml
 tests/run-make/libtest-junit/output-stdout-success.xml
 tests/run-make/linker-warning/short-error.txt
 tests/run-make/print-request-help-stable-unstable/help-diff.diff
 tests/run-make/print-request-help-stable-unstable/stable-invalid-print-request-help.err
 tests/run-make/print-request-help-stable-unstable/unstable-invalid-print-request-help.err
+tests/run-make/rustdoc/doctest/junit/doctest-2021.xml
+tests/run-make/rustdoc/doctest/junit/doctest-2024.xml
 tests/run-make/wasm-exceptions-nostd/verify.mjs
 tests/rustdoc-gui/src/huge_logo/src/lib.rs
 tests/rustdoc-gui/src/scrape_examples/examples/check-many-*.rs
@@ -643,8 +649,9 @@ tests/rustdoc-js-std/*.js
 tests/rustdoc-js/*.js
 tests/rustdoc-ui/extract-doctests-result.stdout
 tests/rustdoc-ui/extract-doctests.stdout
-tests/rustdoc-ui/show-coverage-json.stdout
 tests/ui/*/*/*.stderr
+tests/ui/associated-types/long-type-E0308.short-color.svg
+tests/ui/associated-types/long-type-E0308.shortest-color.svg
 tests/ui/async-await/async-closures/clone-closure.run.stdout
 tests/ui/codemap_tests/huge_multispan_highlight.ascii.svg
 tests/ui/codemap_tests/huge_multispan_highlight.unicode.svg
@@ -709,7 +716,6 @@ vendor/idna-*/tests/punycode_tests.json
 vendor/im-rc-*/proptest-regressions/*.txt
 vendor/im-rc-*/proptest-regressions/*/*.txt
 vendor/im-rc-*/proptest-regressions/ord/map
-vendor/lsp-types-*/tests/tsc-unix.lsif
 vendor/md-5-*/tests/data/*.blb
 vendor/minifier-*/tests/files/main.js
 vendor/minifier-*/tests/files/minified_main.js
@@ -733,6 +739,13 @@ vendor/proptest-*/proptest-regressions/test_runner/rng.txt
 vendor/proptest-*/src/regex-contrib/crates_regex.rs
 vendor/regex-*/tests/fuzz/testdata/*
 vendor/regex-1.*/tests/*.rs
+vendor/rkyv-*/tests/fuzz/complex_struct_uaf.bin
+vendor/rkyv-*/tests/fuzz/hashmap_archivedstring_deserialize_segv.bin
+vendor/rkyv-*/tests/fuzz/hashmap_archivedstring_deserialize_segv_alt_vec_wrapper.bin
+vendor/rkyv-*/tests/fuzz/hashmap_simd_oob_read.bin
+vendor/rkyv-*/tests/fuzz/hashmap_string_oob_read.bin
+vendor/rkyv-*/tests/fuzz/hashmap_u64_bytes_oob.bin
+vendor/rkyv-*/tests/fuzz/swiss_table_unchecked_assert.bin
 vendor/rusqlite-*/test.csv
 vendor/rustc-demangle-*/src/lib.rs
 vendor/rustc-demangle-*/src/v0-large-test-symbols/early-recursion-limit
@@ -744,6 +757,8 @@ vendor/sec1-*/tests/examples/p256-priv.pem
 vendor/serde_json-*/tests/lexical/parse.rs
 vendor/serde_with-*/tests/schemars*/*.json
 vendor/serde_with-*/tests/schemars*/*/*.json
+vendor/serde_with-*/tests/serde_as/enum_map.rs
+vendor/serde_with-*/tests/serde_as/lib.rs
 vendor/sha1-*/tests/data/sha1.blb
 vendor/sha1-*/tests/data/sha1_kat.blb
 vendor/sha1-*/tests/data/sha1_serialization.bin
@@ -766,6 +781,7 @@ vendor/tokio-rustls-0.*/tests/certs/*.key
 vendor/tokio-rustls-0.*/tests/certs/*.pem
 vendor/toml_edit-*/tests/fixtures/invalid/*/*.stderr
 vendor/toml_edit-*/tests/testsuite/invalid.rs
+vendor/ui_test-*/AGENTS.md
 vendor/unicode-ident-*/tests/fst/*.fst
 vendor/url-*/tests/*.json
 vendor/varisat-*/proptest-regressions/solver.txt
@@ -781,6 +797,7 @@ vendor/wit-parser-*/tests/ui/*.wit.json
 vendor/wit-parser-*/tests/ui/kinds-of-deps/deps/e.wasm
 vendor/wit-parser-*/tests/ui/parse-fail/conflicting-package.wit.result
 vendor/wit-parser-*/tests/ui/parse-fail/very-large-column.wit
+vendor/yaml-rust-*/tests/specexamples.rs.inc
 vendor/zerotrie-*/tests/dense_test.rs
 vendor/zlib-rs-0.*/src/deflate/test-data/*.dat
 vendor/zlib-rs-0.*/src/deflate/test-data/*.pdf
@@ -902,12 +919,14 @@ vendor/clap_derive-*/src/derives/args.rs
 vendor/clap_derive-*/src/derives/parser.rs
 vendor/clap_derive-*/src/derives/subcommand.rs
 vendor/clap_derive-*/src/derives/value_enum.rs
+vendor/cmov-*/tests/regression.rs
 vendor/color-print-proc-macro-*/src/format_args/mod.rs
 vendor/color-print-proc-macro-*/src/parse/color_tag.rs
 vendor/color-print-proc-macro-*/src/parse/util.rs
 vendor/datafrog-*/src/lib.rs
 vendor/dateparser-*/src/datetime.rs
 vendor/dateparser-*/src/timezone.rs
+vendor/defmt-parser-*/src/tests.rs
 vendor/digest-*/src/core_api/rt_variable.rs
 vendor/digest-*/src/core_api/wrapper.rs
 vendor/digest-*/src/dev.rs
@@ -915,6 +934,7 @@ vendor/displaydoc-*/src/expand.rs
 vendor/ecdsa-*/src/der.rs
 vendor/ed25519-compact-*/src/sha512.rs
 vendor/env_logger-*/src/fmt/writer/mod.rs
+vendor/env_logger-*/src/writer/mod.rs
 vendor/flate2-*/src/ffi/c.rs
 vendor/flate2-*/src/ffi/mod.rs
 vendor/flate2-*/src/ffi/zlib_rs.rs
@@ -949,6 +969,7 @@ vendor/gix-odb-*/src/store_impls/loose/find.rs
 vendor/gix-path-*/src/env/git/tests.rs
 vendor/gix-pathspec-*/src/lib.rs
 vendor/gix-pathspec-*/src/parse.rs
+vendor/gix-ref-*/src/store/packed/decode/mod.rs
 vendor/gix-ref-*/src/store/packed/decode/tests.rs
 vendor/gix-revision-*/src/spec/parse/function.rs
 vendor/gix-url-*/src/lib.rs
@@ -1016,9 +1037,9 @@ vendor/regex-*/src/regex/bytes.rs
 vendor/regex-automata-*/src/dfa/automaton.rs
 vendor/regex-automata-*/src/hybrid/dfa.rs
 vendor/regex-automata-*/src/meta/regex.rs
+vendor/rkyv_derive-*/src/archive/mod.rs
 vendor/rkyv_derive-*/src/deserialize.rs
 vendor/rkyv_derive-*/src/serialize.rs
-vendor/rkyv_derive-*5/src/archive/mod.rs
 vendor/rusqlite-*/src/util/sqlite_string.rs
 vendor/rustc_apfloat-*/src/lib.rs
 vendor/rustls-pki-types-*/src/base64.rs
@@ -1043,6 +1064,8 @@ vendor/salsa-macros-0.*/src/tracked.rs
 vendor/schemars_derive-*/src/attr/schemars_to_serde.rs
 vendor/schemars_derive-*/src/lib.rs
 vendor/semver-*/src/parse.rs
+vendor/serde_with_macros-*/src/lib.rs
+vendor/serde_with_macros-*/src/utils.rs
 vendor/sha1-checked-0.*/src/lib.rs
 vendor/sha2-*/src/sha256.rs
 vendor/sha2-*/src/sha512.rs
@@ -1075,6 +1098,9 @@ vendor/time-*/src/parsing/combinator/mod.rs
 vendor/time-*/src/parsing/combinator/rfc/*.rs
 vendor/time-*/src/primitive_date_time.rs
 vendor/time-*/tests/integration/duration.rs
+vendor/time-*/tests/integration/parsed.rs
+vendor/time-*/tests/integration/parsing.rs
+vendor/time-*/tests/integration/primitive_date_time.rs
 vendor/toml-*+spec-*/src/de/deserializer/value.rs
 vendor/toml-*+spec-*/src/de/parser/document.rs
 vendor/toml-0.*/src/de/deserializer/value.rs
@@ -1092,6 +1118,7 @@ vendor/unic-langid-*/tests/langid.rs
 vendor/url-*/src/parser.rs
 vendor/utf-8-*/benches/from_utf8_lossy.rs
 vendor/utf-8-*/tests/unit.rs
+vendor/uuid-*/src/parser.rs
 vendor/varisat-*/src/clause/alloc.rs
 vendor/varisat-*/src/solver.rs
 vendor/varisat-checker-*/src/lib.rs
@@ -1124,7 +1151,6 @@ vendor/winnow-*/src/parser.rs
 vendor/winnow-*/src/token/mod.rs
 vendor/xz2-*/src/bufread.rs
 vendor/xz2-*/src/stream.rs
-vendor/yansi-*/tests/basic.rs
 vendor/zlib-rs-0.*/src/crc32/pclmulqdq.rs
 vendor/zlib-rs-0.*/src/deflate/slide_hash.rs
 

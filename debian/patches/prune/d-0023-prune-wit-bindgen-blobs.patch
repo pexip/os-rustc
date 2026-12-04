@@ -17,7 +17,7 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/compiler/rustc/Cargo.toml b/compiler/rustc/Cargo.toml
-index 8e1e936c..a0b364f 100644
+index 8558374..6922206 100644
 --- a/compiler/rustc/Cargo.toml
 +++ b/compiler/rustc/Cargo.toml
 @@ -24,7 +24,7 @@ rustc_public_bridge = { path = "../rustc_public_bridge" }

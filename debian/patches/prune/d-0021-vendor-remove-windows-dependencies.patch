@@ -24,14 +24,14 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  vendor/anstream-0.6.21/Cargo.toml.orig        |   3 +-
  vendor/anstream-1.0.0/Cargo.toml              |   6 --
  vendor/anstyle-query-1.1.5/Cargo.toml         |   7 --
- vendor/chrono-0.4.44/Cargo.toml               |   6 --
+ vendor/chrono-0.4.45/Cargo.toml               |   6 --
  vendor/colored-3.1.1/Cargo.toml               |   7 --
  vendor/console-0.16.3/Cargo.toml              |  12 ---
  vendor/ctrlc-3.5.2/Cargo.toml                 |  21 -----
  vendor/curl-0.4.50/Cargo.toml                 |  11 ---
  vendor/curl-sys-0.4.90+curl-8.21.0/Cargo.toml |   6 --
  vendor/dirs-sys-0.5.0/Cargo.toml              |   9 --
- vendor/dlmalloc-0.2.13/Cargo.toml             |   9 --
+ vendor/dlmalloc-0.2.14/Cargo.toml             |   9 --
  vendor/env_logger-0.11.8/Cargo.toml           |   2 +-
  vendor/errno-0.3.14/Cargo.toml                |   7 --
  vendor/gix-discover-0.53.0/Cargo.toml         |   6 --
@@ -70,7 +70,7 @@ Signed-off-by: Fabian Grünbichler <f.gruenbichler@proxmox.com>
  vendor/termize-0.2.1/Cargo.toml               |   7 --
  vendor/tokio-1.52.3/Cargo.toml                |  20 -----
  vendor/walkdir-2.5.0/Cargo.toml               |   3 -
- vendor/wasm-component-ld-0.5.25/Cargo.toml    |   7 --
+ vendor/wasm-component-ld-0.5.27/Cargo.toml    |   7 --
  51 files changed, 2 insertions(+), 543 deletions(-)
 
 diff --git a/vendor/anstream-0.6.21/Cargo.toml b/vendor/anstream-0.6.21/Cargo.toml
@@ -158,10 +158,10 @@ index 1268520..012d9be 100644
  [lints.clippy]
  bool_assert_comparison = "allow"
  branches_sharing_code = "allow"
-diff --git a/vendor/chrono-0.4.44/Cargo.toml b/vendor/chrono-0.4.44/Cargo.toml
-index 754812a..df035b3 100644
---- a/vendor/chrono-0.4.44/Cargo.toml
-+++ b/vendor/chrono-0.4.44/Cargo.toml
+diff --git a/vendor/chrono-0.4.45/Cargo.toml b/vendor/chrono-0.4.45/Cargo.toml
+index b6e4c5e..8ce7032 100644
+--- a/vendor/chrono-0.4.45/Cargo.toml
++++ b/vendor/chrono-0.4.45/Cargo.toml
 @@ -58,7 +58,6 @@ features = ["serde"]
  __internal_bench = []
  alloc = []
@@ -307,10 +307,10 @@ index 7b64137..ffea536 100644
 -    "Win32_Globalization",
 -    "Win32_System_Com",
 -]
-diff --git a/vendor/dlmalloc-0.2.13/Cargo.toml b/vendor/dlmalloc-0.2.13/Cargo.toml
-index 47f2ff7..8cc34b2 100644
---- a/vendor/dlmalloc-0.2.13/Cargo.toml
-+++ b/vendor/dlmalloc-0.2.13/Cargo.toml
+diff --git a/vendor/dlmalloc-0.2.14/Cargo.toml b/vendor/dlmalloc-0.2.14/Cargo.toml
+index ef675e7..b4138f9 100644
+--- a/vendor/dlmalloc-0.2.14/Cargo.toml
++++ b/vendor/dlmalloc-0.2.14/Cargo.toml
 @@ -74,14 +74,5 @@ features = ["small_rng"]
  version = "0.2"
  default-features = false
@@ -1233,11 +1233,11 @@ index 4fda2f4..1741677 100644
  [badges.appveyor]
  repository = "BurntSushi/walkdir"
  
-diff --git a/vendor/wasm-component-ld-0.5.25/Cargo.toml b/vendor/wasm-component-ld-0.5.25/Cargo.toml
-index 8443697..4404288 100644
---- a/vendor/wasm-component-ld-0.5.25/Cargo.toml
-+++ b/vendor/wasm-component-ld-0.5.25/Cargo.toml
-@@ -89,10 +89,3 @@ version = "0.252.0"
+diff --git a/vendor/wasm-component-ld-0.5.27/Cargo.toml b/vendor/wasm-component-ld-0.5.27/Cargo.toml
+index 0432742..061bc13 100644
+--- a/vendor/wasm-component-ld-0.5.27/Cargo.toml
++++ b/vendor/wasm-component-ld-0.5.27/Cargo.toml
+@@ -89,10 +89,3 @@ version = "0.254.0"
  
  [target."cfg(unix)".dependencies.libc]
  version = "0.2"

@@ -22,27 +22,27 @@ Forwarded: not-needed
  compiler/rustc_session/Cargo.toml                  |  7 ------
  library/backtrace/Cargo.toml                       |  3 ---
  library/backtrace/crates/as-if-std/Cargo.toml      |  3 ---
- src/bootstrap/Cargo.toml                           | 15 -------------
+ src/bootstrap/Cargo.toml                           | 18 ---------------
  src/tools/cargo/Cargo.toml                         | 26 ++++------------------
  .../cargo/crates/cargo-test-support/Cargo.toml     |  3 ---
  .../cargo/crates/cargo-util-terminal/Cargo.toml    | 12 ----------
  src/tools/cargo/crates/cargo-util/Cargo.toml       |  7 ------
  .../cargo/credential/cargo-credential/Cargo.toml   |  3 ---
- src/tools/cargo/src/cargo/util/auth/mod.rs         |  4 ----
+ src/tools/cargo/src/util/auth/mod.rs               |  4 ----
  src/tools/compiletest/Cargo.toml                   | 10 ---------
  src/tools/rust-analyzer/crates/profile/Cargo.toml  |  6 -----
  .../rust-analyzer/crates/rust-analyzer/Cargo.toml  |  6 -----
  src/tools/rust-analyzer/crates/stdx/Cargo.toml     |  4 ----
  src/tools/rustc-perf/collector/Cargo.toml          |  4 ----
  .../native-tls-0.1.5/Cargo.toml                    |  4 +---
- 20 files changed, 5 insertions(+), 140 deletions(-)
+ 20 files changed, 5 insertions(+), 143 deletions(-)
 
 diff --git a/compiler/rustc_codegen_ssa/Cargo.toml b/compiler/rustc_codegen_ssa/Cargo.toml
-index 7996e80..2a4574e 100644
+index d4bece7..5ce18a0 100644
 --- a/compiler/rustc_codegen_ssa/Cargo.toml
 +++ b/compiler/rustc_codegen_ssa/Cargo.toml
-@@ -50,7 +50,3 @@ libc = "0.2.50"
- version = "0.37.0"
+@@ -52,7 +52,3 @@ libc = "0.2.50"
+ version = "0.38.1"
  default-features = false
  features = ["read_core", "elf", "macho", "pe", "xcoff", "unaligned", "archive", "write", "wasm"]
 -
@@ -50,10 +50,10 @@ index 7996e80..2a4574e 100644
 -version = "0.61.0"
 -features = ["Win32_Globalization"]
 diff --git a/compiler/rustc_data_structures/Cargo.toml b/compiler/rustc_data_structures/Cargo.toml
-index 6db3a62..d5bf0a1 100644
+index daae72a..eab5ad0 100644
 --- a/compiler/rustc_data_structures/Cargo.toml
 +++ b/compiler/rustc_data_structures/Cargo.toml
-@@ -39,16 +39,6 @@ version = "0.17.0"
+@@ -38,16 +38,6 @@ version = "0.17.0"
  default-features = false
  features = ["nightly"]   # for may_dangle
  
@@ -71,10 +71,10 @@ index 6db3a62..d5bf0a1 100644
  # tidy-alphabetical-start
  libc = "0.2"
 diff --git a/compiler/rustc_driver_impl/Cargo.toml b/compiler/rustc_driver_impl/Cargo.toml
-index aeb2063..a95fe07 100644
+index 6ebd191..0eb6724 100644
 --- a/compiler/rustc_driver_impl/Cargo.toml
 +++ b/compiler/rustc_driver_impl/Cargo.toml
-@@ -43,12 +43,6 @@ tracing = { version = "0.1.35" }
+@@ -44,12 +44,6 @@ tracing = { version = "0.1.35" }
  libc = "0.2"
  # tidy-alphabetical-end
  
@@ -104,7 +104,7 @@ index b0eed7a..bfe600d 100644
 -    "Win32_System_Threading",
 -]
 diff --git a/compiler/rustc_session/Cargo.toml b/compiler/rustc_session/Cargo.toml
-index 79d05e2..b9411df 100644
+index c230c67..455d4e3 100644
 --- a/compiler/rustc_session/Cargo.toml
 +++ b/compiler/rustc_session/Cargo.toml
 @@ -27,10 +27,3 @@ tracing = "0.1"
@@ -147,13 +147,16 @@ index 2a6bca4..c8038ba 100644
  default = ['backtrace']
  backtrace = ['addr2line', 'miniz_oxide', 'object', 'ruzstd']
 diff --git a/src/bootstrap/Cargo.toml b/src/bootstrap/Cargo.toml
-index 60e5210..c9a7179 100644
+index bdbdbad..98757ca 100644
 --- a/src/bootstrap/Cargo.toml
 +++ b/src/bootstrap/Cargo.toml
-@@ -66,21 +66,6 @@ tracing = { version = "0.1", optional = true, features = ["attributes"] }
+@@ -70,24 +70,6 @@ tracing = { version = "0.1", optional = true, features = ["attributes"] }
  tracing-chrome = { version = "0.7", optional = true }
  tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter", "fmt", "registry", "std"] }
  
+-[target.'cfg(windows)'.dependencies.windows-registry]
+-version = "0.6"
+-
 -[target.'cfg(windows)'.dependencies.junction]
 -version = "1.3.0"
 -
@@ -170,10 +173,10 @@ index 60e5210..c9a7179 100644
 -]
 -
  [dev-dependencies]
- pretty_assertions = "1.4"
  insta = "1.43"
+ 
 diff --git a/src/tools/cargo/Cargo.toml b/src/tools/cargo/Cargo.toml
-index cbd1a26..7a0d48a 100644
+index 70c7c14..07c8066 100644
 --- a/src/tools/cargo/Cargo.toml
 +++ b/src/tools/cargo/Cargo.toml
 @@ -2,7 +2,9 @@
@@ -189,12 +192,12 @@ index cbd1a26..7a0d48a 100644
  ]
 @@ -30,8 +32,6 @@ build-rs = { version = "0.3.5", path = "crates/build-rs" }
  cargo = { path = "" }
- cargo-credential = { version = "0.4.10", path = "credential/cargo-credential" }
- cargo-credential-libsecret = { version = "0.5.9", path = "credential/cargo-credential-libsecret" }
--cargo-credential-macos-keychain = { version = "0.4.24", path = "credential/cargo-credential-macos-keychain" }
--cargo-credential-wincred = { version = "0.4.24", path = "credential/cargo-credential-wincred" }
+ cargo-credential = { version = "0.4.11", path = "credential/cargo-credential" }
+ cargo-credential-libsecret = { version = "0.5.10", path = "credential/cargo-credential-libsecret" }
+-cargo-credential-macos-keychain = { version = "0.4.25", path = "credential/cargo-credential-macos-keychain" }
+-cargo-credential-wincred = { version = "0.4.25", path = "credential/cargo-credential-wincred" }
  cargo-platform = { path = "crates/cargo-platform", version = "0.3.3" }
- cargo-test-macro = { version = "0.4.13", path = "crates/cargo-test-macro" }
+ cargo-test-macro = { version = "0.4.14", path = "crates/cargo-test-macro" }
  cargo-test-support = { version = "0.11.4", path = "crates/cargo-test-support" }
 @@ -124,7 +124,6 @@ unicode-width = "0.2.2"
  url = "2.5.8"
@@ -204,7 +207,7 @@ index cbd1a26..7a0d48a 100644
  winnow = "1.0.1"
  
  [workspace.lints.rust]
-@@ -169,6 +168,7 @@ async-trait.workspace = true
+@@ -165,6 +164,7 @@ async-trait.workspace = true
  base64.workspace = true
  blake3.workspace = true
  cargo-credential.workspace = true
@@ -212,7 +215,7 @@ index cbd1a26..7a0d48a 100644
  cargo-platform.workspace = true
  cargo-util-schemas.workspace = true
  cargo-util-terminal.workspace = true
-@@ -244,27 +244,9 @@ libc.workspace = true
+@@ -240,27 +240,9 @@ libc.workspace = true
  [target.'cfg(target_os = "linux")'.dependencies]
  cargo-credential-libsecret.workspace = true
  
@@ -241,7 +244,7 @@ index cbd1a26..7a0d48a 100644
  annotate-snippets = { workspace = true, features = ["testing-colors"] }
  cargo-test-support.workspace = true
 diff --git a/src/tools/cargo/crates/cargo-test-support/Cargo.toml b/src/tools/cargo/crates/cargo-test-support/Cargo.toml
-index 2da0382..4f7d902 100644
+index 6fc6bb0..84809b7 100644
 --- a/src/tools/cargo/crates/cargo-test-support/Cargo.toml
 +++ b/src/tools/cargo/crates/cargo-test-support/Cargo.toml
 @@ -28,8 +28,5 @@ toml = { workspace = true, features = ["display", "serde"] }
@@ -254,10 +257,10 @@ index 2da0382..4f7d902 100644
  [lints]
  workspace = true
 diff --git a/src/tools/cargo/crates/cargo-util-terminal/Cargo.toml b/src/tools/cargo/crates/cargo-util-terminal/Cargo.toml
-index 9f806fc..0745992 100644
+index 7957b79..4f06443 100644
 --- a/src/tools/cargo/crates/cargo-util-terminal/Cargo.toml
 +++ b/src/tools/cargo/crates/cargo-util-terminal/Cargo.toml
-@@ -22,17 +22,5 @@ supports-unicode.workspace = true
+@@ -23,17 +23,5 @@ supports-unicode.workspace = true
  [target.'cfg(unix)'.dependencies]
  libc.workspace = true
  
@@ -276,7 +279,7 @@ index 9f806fc..0745992 100644
  [lints]
  workspace = true
 diff --git a/src/tools/cargo/crates/cargo-util/Cargo.toml b/src/tools/cargo/crates/cargo-util/Cargo.toml
-index 8e91745..10b5fe1 100644
+index 531650a..5632bdb 100644
 --- a/src/tools/cargo/crates/cargo-util/Cargo.toml
 +++ b/src/tools/cargo/crates/cargo-util/Cargo.toml
 @@ -21,15 +21,8 @@ tempfile.workspace = true
@@ -296,7 +299,7 @@ index 8e91745..10b5fe1 100644
  [lints]
  workspace = true
 diff --git a/src/tools/cargo/credential/cargo-credential/Cargo.toml b/src/tools/cargo/credential/cargo-credential/Cargo.toml
-index 4bf946a..a9d3857 100644
+index 4b19073..b96cf7c4 100644
 --- a/src/tools/cargo/credential/cargo-credential/Cargo.toml
 +++ b/src/tools/cargo/credential/cargo-credential/Cargo.toml
 @@ -17,9 +17,6 @@ time.workspace = true
@@ -309,11 +312,11 @@ index 4bf946a..a9d3857 100644
  [dev-dependencies]
  snapbox = { workspace = true, features = ["examples"] }
  
-diff --git a/src/tools/cargo/src/cargo/util/auth/mod.rs b/src/tools/cargo/src/cargo/util/auth/mod.rs
-index 9b2c2d8..28f358b 100644
---- a/src/tools/cargo/src/cargo/util/auth/mod.rs
-+++ b/src/tools/cargo/src/cargo/util/auth/mod.rs
-@@ -587,10 +587,6 @@ fn credential_action(
+diff --git a/src/tools/cargo/src/util/auth/mod.rs b/src/tools/cargo/src/util/auth/mod.rs
+index 4824a08..e90fc2d 100644
+--- a/src/tools/cargo/src/util/auth/mod.rs
++++ b/src/tools/cargo/src/util/auth/mod.rs
+@@ -531,10 +531,6 @@ fn credential_action(
              }
              "cargo:paseto" => bail!("cargo:paseto requires -Zasymmetric-token"),
              "cargo:token-from-stdout" => Box::new(BasicProcessCredential {}),
@@ -325,7 +328,7 @@ index 9b2c2d8..28f358b 100644
              "cargo:libsecret" => Box::new(get_credential_libsecret()?),
              name if BUILT_IN_PROVIDERS.contains(&name) => {
 diff --git a/src/tools/compiletest/Cargo.toml b/src/tools/compiletest/Cargo.toml
-index 0d8cbdf..2b07ae3 100644
+index 09c19be..e683b17 100644
 --- a/src/tools/compiletest/Cargo.toml
 +++ b/src/tools/compiletest/Cargo.toml
 @@ -40,13 +40,3 @@ walkdir = "2"
@@ -360,7 +363,7 @@ index ce3bfcc..8f2d081 100644
  cpu_profiler = []
  
 diff --git a/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml b/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
-index 2475698..a3651cf 100644
+index 7094c2e..80a0ae3 100644
 --- a/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
 +++ b/src/tools/rust-analyzer/crates/rust-analyzer/Cargo.toml
 @@ -76,12 +76,6 @@ paths.workspace = true
@@ -392,16 +395,16 @@ index a9d19a1..8468f3c 100644
  # Uncomment to enable for the whole crate graph
  # default = [ "backtrace" ]
 diff --git a/src/tools/rustc-perf/collector/Cargo.toml b/src/tools/rustc-perf/collector/Cargo.toml
-index 021be7a..64dd8b5 100644
+index d0e6254..b3c2275 100644
 --- a/src/tools/rustc-perf/collector/Cargo.toml
 +++ b/src/tools/rustc-perf/collector/Cargo.toml
-@@ -45,10 +45,6 @@ ratatui = "0.29"
+@@ -48,10 +48,6 @@ object_store = { version = "0.14", features = ["aws"], optional = true }
  benchlib = { path = "benchlib" }
  database = { path = "../database" }
  
 -[target.'cfg(windows)'.dependencies]
 -miow = "0.3"
--windows-sys = { version = "0.48.0", features = ["Win32_Foundation"] }
+-windows-sys = { version = "0.61.0", features = ["Win32_Foundation"] }
 -
  [features]
  # Enable more precise Cachegrind profiles for runtime benchmarks.

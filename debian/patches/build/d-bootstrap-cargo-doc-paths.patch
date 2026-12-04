@@ -257,10 +257,10 @@ index 4b4e6ed..2eb2264 100644
  To use this feature locally, you typically will use the `RUSTFLAGS` environment variable to specify flags to the compiler through Cargo. For example to compile a statically linked binary on MSVC you would execute:
  
 diff --git a/src/doc/reference/src/procedural-macros.md b/src/doc/reference/src/procedural-macros.md
-index 00fd21c..cffd1ff 100644
+index 1882635..f0f1abe 100644
 --- a/src/doc/reference/src/procedural-macros.md
 +++ b/src/doc/reference/src/procedural-macros.md
-@@ -371,7 +371,7 @@ r[macro.proc.token.doc-comment]
+@@ -377,7 +377,7 @@ r[macro.proc.token.doc-comment]
  Note that neither declarative nor procedural macros support doc comment tokens (e.g. `/// Doc`), so they are always converted to token streams representing their equivalent `#[doc = r"str"]` attributes when passed to macros.
  
  [Attribute macros]: #the-proc_macro_attribute-attribute
