@@ -597,7 +597,8 @@ override_dh_dwz:
 	# otherwise rustc gets an empty multifile which lintian errors on, causing
 	# FTP auto-reject. this is a work-around, the lintian bug is #955752
 	# double up the max entries count, else the build might fail..
-	dh_dwz --no-dwz-multifile -- -L 100000000
+	# don't fail the build if dwz fails with input it cannot cope with
+	dh_dwz --no-dwz-multifile -- -L 100000000 || true
 
 override_dh_makeshlibs:
 	dh_makeshlibs -V -N $(LIBSTD_PKG)
